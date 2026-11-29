@@ -1115,7 +1115,6 @@ class testCorruptPayloads:
             for cut in range(len(fields)):
                 self._assert_rejected(enc, _join_dump(header, fields[:cut], version))
 
-
 def test_rdb_restore_rejects_large_labelscount(env):
     """
     Regression test for MOD-13408: crafted DUMP payload with huge labelsCount must be rejected quickly.
