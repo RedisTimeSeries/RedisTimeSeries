@@ -401,7 +401,7 @@ cleanup:
 }
 
 void *CopySeries(RedisModuleString *fromkey, RedisModuleString *tokey, const void *value) {
-    Series *src = (Series *)value;
+    const Series *src = value;
     Series *dst = (Series *)calloc(1, sizeof(Series));
     memcpy(dst, src, sizeof(Series));
     RedisModule_RetainString(NULL, tokey);
