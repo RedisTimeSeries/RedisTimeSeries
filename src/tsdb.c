@@ -1316,9 +1316,17 @@ int SeriesCalcRange(Series *series,
     args.endTimestamp = end_ts;
     iterator = SeriesCreateSampleIterator(series, &args, false, true);
 
+    bool hasValidSamples = false;
     while (iterator->GetNext(iterator, &sample) == CR_OK) {
-        aggObject->appendValue(context, sample.value, sample.timestamp);
         _is_empty = false;
+        const bool valid = aggObject->isValueValid(sample.value);
+        hasValidSamples |= valid;
+        // A rebuilt live context (val == NULL) appends only valid samples, like handleCompaction,
+        // so that rule->validSamplesInBucket below matches it. (TWA's previous-bucket sample
+        // above is taken without this check.)
+        if (valid || val != NULL) {
+            aggObject->appendValue(context, sample.value, sample.timestamp);
+        }
     }
     iterator->Close(iterator);
 
@@ -1338,6 +1346,7 @@ int SeriesCalcRange(Series *series,
     if (val == NULL) { // just update context for current window
         aggObject->freeContext(rule->aggContext);
         rule->aggContext = context;
+        rule->validSamplesInBucket = hasValidSamples;
     } else {
         if (!_is_empty) {
             aggObject->finalize(context, val);
@@ -1510,14 +1519,24 @@ void calculate_latest_sample(Sample **sample, const Series *series) {
             *sample = NULL;
             goto __out;
         }
+        if (!rule->validSamplesInBucket) {
+            // The open bucket holds only samples this aggregation ignores (e.g. NaN for AVG).
+            // Closing it writes nothing, so LATEST must not report it either.
+            *sample = NULL;
+            goto __out;
+        }
         void *clonedContext = rule->aggClass->cloneContext(rule->aggContext);
 
         double aggVal;
-        rule->aggClass->finalize(clonedContext, &aggVal);
+        const int rv = rule->aggClass->finalize(clonedContext, &aggVal);
+        free(clonedContext);
+        if (rv != TSDB_OK) {
+            // finalize leaves aggVal unset on failure; never reply with it.
+            *sample = NULL;
+            goto __out;
+        }
         (*sample)->timestamp = rule->startCurrentTimeBucket;
         (*sample)->value = aggVal;
-
-        free(clonedContext);
     }
 
 __out:
