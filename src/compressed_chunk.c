@@ -119,10 +119,7 @@ static void trimChunk(CompressedChunk *chunk) {
 Chunk_t *Compressed_SplitChunk(Chunk_t *chunk) {
     CompressedChunk *curChunk = chunk;
     if (unlikely(curChunk->count <= 1)) {
-        DEBUG_ASSERT(false && "Cannot split a chunk with fewer than two samples");
-        RedisModule_Log(mr_staticCtx,
-                        REDISMODULE_LOGLEVEL_WARNING,
-                        "Cannot split a chunk with fewer than two samples");
+        DEBUG_ASSERT_OR_WARN(false, "Cannot split a chunk with fewer than two samples");
         return NULL;
     }
     size_t split = curChunk->count / 2;

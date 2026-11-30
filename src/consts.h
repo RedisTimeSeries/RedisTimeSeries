@@ -192,10 +192,25 @@ static inline int RMStringStrCmpUpper(RedisModuleString *rm_str, const char *str
 
 extern bool _dontAssertOnFailiure;
 
+// Assert in debug builds; warn in release builds (or when tests suppress assertions).
+// Evaluate condition once and keep control flow at the call site.
 #if defined(DEBUG) || defined(DEBUG_ASSERTIONS)
-#define DEBUG_ASSERT(condition) RedisModule_Assert(_dontAssertOnFailiure || (condition))
+#define DEBUG_ASSERT_OR_WARN(condition, message)                                                   \
+    do {                                                                                           \
+        if (unlikely(!(condition))) {                                                              \
+            RedisModule_Assert(_dontAssertOnFailiure);                                             \
+            extern RedisModuleCtx *mr_staticCtx;                                                   \
+            RedisModule_Log(mr_staticCtx, REDISMODULE_LOGLEVEL_WARNING, "%s", (message));          \
+        }                                                                                          \
+    } while (0)
 #else
-#define DEBUG_ASSERT(condition) ((void)0)
+#define DEBUG_ASSERT_OR_WARN(condition, message)                                                   \
+    do {                                                                                           \
+        if (unlikely(!(condition))) {                                                              \
+            extern RedisModuleCtx *mr_staticCtx;                                                   \
+            RedisModule_Log(mr_staticCtx, REDISMODULE_LOGLEVEL_WARNING, "%s", (message));          \
+        }                                                                                          \
+    } while (0)
 #endif
 
 #ifdef DEBUG
