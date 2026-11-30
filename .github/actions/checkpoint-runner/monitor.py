@@ -14,6 +14,22 @@ NODE = '/usr/local/bin/node'
 SAMPLER = HERE.parent / 'run-tests' / 'macos-resources.py'
 
 
+def upload_report(directory, baseline):
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+    name = f'runner-health-{os.environ["GITHUB_RUN_ATTEMPT"]}-{stamp}'
+    try:
+        subprocess.run([NODE, HERE / 'publish.mjs', name, 'runner-health.log'],
+                       cwd=directory, check=True, timeout=45)
+    except (OSError, subprocess.SubprocessError) as error:
+        if baseline:
+            raise
+        print(f'Checkpoint upload failed: {error}', flush=True)
+        # Keep pending samples and retry after the next sample.
+        return False
+    (directory / 'runner-health.log').unlink()
+    return True
+
+
 def monitor(directory, baseline):
     report = directory / 'runner-health.log'
     next_upload = time.monotonic() if baseline else time.monotonic() + 300
@@ -27,21 +43,10 @@ def monitor(directory, baseline):
                 print(f'sampler_exit={result.returncode}', file=output)
         warning = '::warning::' in result.stdout
         if time.monotonic() >= next_upload or (warning and not prior_warning):
-            stamp = datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
-            name = f'runner-health-{os.environ["GITHUB_RUN_ATTEMPT"]}-{stamp}'
-            try:
-                subprocess.run([NODE, HERE / 'publish.mjs', name, report], check=True, timeout=45)
-            except (OSError, subprocess.SubprocessError) as error:
-                next_upload = time.monotonic()
-                if baseline:
-                    raise
-                print(f'Checkpoint upload failed: {error}', flush=True)
-                # Keep the pending samples and retry after the next sample.
-            else:
-                report.unlink()
-                next_upload = time.monotonic() + 300
-                if baseline:
-                    return
+            uploaded = upload_report(directory, baseline)
+            next_upload = time.monotonic() + (300 if uploaded else 0)
+            if baseline and uploaded:
+                return
         prior_warning = warning
         time.sleep(max(0, 60 - (time.monotonic() - started)))
 

@@ -20,7 +20,8 @@ class MonitorTests(unittest.TestCase):
                 sample, upload = run.call_args_list
                 self.assertTrue(Path(sample.args[0][0]).is_absolute())
                 self.assertEqual(upload.args[0][0], '/usr/local/bin/node')
-                self.assertEqual(upload.args[0][-1], Path(directory) / 'runner-health.log')
+                self.assertEqual(upload.args[0][-1], 'runner-health.log')
+                self.assertEqual(upload.kwargs['cwd'], Path(directory))
                 self.assertNotIn('shell', upload.kwargs)
                 self.assertEqual(upload.kwargs['timeout'], 45)
                 self.assertFalse((Path(directory) / 'runner-health.log').exists())
@@ -38,6 +39,18 @@ class MonitorTests(unittest.TestCase):
                 with self.assertRaises(InterruptedError):
                     monitor.monitor(Path(directory), False)
                 self.assertIn('pressure', (Path(directory) / 'runner-health.log').read_text())
+
+    def test_retry_uploads_retained_samples_and_clears_report(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report = Path(directory) / 'runner-health.log'
+            report.write_text('retained sample\n')
+            with patch.object(monitor.subprocess, 'run', side_effect=OSError('offline')), patch.dict(monitor.os.environ, {'GITHUB_RUN_ATTEMPT': '1'}):
+                self.assertFalse(monitor.upload_report(Path(directory), False))
+            self.assertEqual(report.read_text(), 'retained sample\n')
+            with patch.object(monitor.subprocess, 'run') as run, patch.dict(monitor.os.environ, {'GITHUB_RUN_ATTEMPT': '1'}):
+                self.assertTrue(monitor.upload_report(Path(directory), False))
+                self.assertEqual(run.call_args.kwargs['cwd'], Path(directory))
+            self.assertFalse(report.exists())
 
 
 if __name__ == '__main__':
