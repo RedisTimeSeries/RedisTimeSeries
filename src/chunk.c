@@ -391,4 +391,3 @@ int Uncompressed_MRDeserialize(Chunk_t **chunk, ReaderSerializationCtx *sctx) {
     *chunk = (Chunk_t *)uncompchunk;
     return TSDB_OK;
 }
-
