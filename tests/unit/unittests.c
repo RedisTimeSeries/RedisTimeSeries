@@ -13,8 +13,15 @@
 
 #include "parse_policies.h"
 #include "tsdb.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include "rmutil/alloc.h"
 // Invalid-split tests exercise the nonfatal guard without a Redis server logger.
-static void unittests_ignore_log(RedisModuleCtx *ctx, const char *level, const char *fmt, ...) {
+// The RedisModule_Log callback requires a mutable ctx and variadic arguments.
+static void unittests_ignore_log(RedisModuleCtx *ctx, // NOSONAR: API requires a mutable context.
+                                 const char *level,
+                                 const char *fmt,
+                                 ...) { // NOSONAR: match the RedisModule_Log callback type.
     (void)ctx;
     (void)level;
     (void)fmt;
@@ -28,10 +35,6 @@ static void unittests_ignore_log(RedisModuleCtx *ctx, const char *level, const c
 #include "unittests_cmd_info.c"
 #include "unittests_rdb_load_oom.c"
 #include "unittests_heap.c"
-
-#include <stdio.h>
-#include <stdlib.h>
-#include "rmutil/alloc.h"
 
 MU_TEST(test_signed_bucket_start) {
     mu_check(CalcBucketStart(2, 10, 5) < 0);
@@ -60,4 +63,3 @@ int main(int argc, char *argv[]) {
     MU_REPORT();
     return minunit_fail;
 }
-

@@ -139,7 +139,7 @@ MU_TEST(test_Compressed_SplitChunk_too_few_samples) {
         void (*saved_log)(RedisModuleCtx *, const char *, const char *, ...) = RedisModule_Log;
         _dontAssertOnFailiure = true;
         RedisModule_Log = unittests_ignore_log;
-        Chunk_t *result = Compressed_SplitChunk(chunk);
+        const Chunk_t *result = Compressed_SplitChunk(chunk);
         RedisModule_Log = saved_log;
         _dontAssertOnFailiure = saved_suppression;
         mu_assert(result == NULL, "reject invalid split");
@@ -291,7 +291,7 @@ MU_TEST(test_nan_mixed_compression) {
 }
 
 MU_TEST(test_compressed_decode_is_bounded_by_size) {
-    const size_t size = 64;                 // 64 bytes -> 512 bits of real buffer
+    const size_t size = 64; // 64 bytes -> 512 bits of real buffer
     CompressedChunk *chunk = Compressed_NewChunk(size);
     mu_assert(chunk != NULL, "create compressed chunk");
 

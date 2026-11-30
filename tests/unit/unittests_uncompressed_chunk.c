@@ -243,7 +243,7 @@ MU_TEST(test_Uncompressed_SplitChunk_too_few_samples) {
         void (*saved_log)(RedisModuleCtx *, const char *, const char *, ...) = RedisModule_Log;
         _dontAssertOnFailiure = true;
         RedisModule_Log = unittests_ignore_log;
-        Chunk_t *result = Uncompressed_SplitChunk(chunk);
+        const Chunk_t *result = Uncompressed_SplitChunk(chunk);
         RedisModule_Log = saved_log;
         _dontAssertOnFailiure = saved_suppression;
         mu_assert(result == NULL, "reject invalid split");
@@ -266,4 +266,3 @@ MU_TEST_SUITE(uncompressed_chunk_test_suite) {
     MU_RUN_TEST(test_reverseEnrichedChunk_multi_values_per_sample);
     MU_RUN_TEST(test_reverseEnrichedChunk_single_value_per_sample);
 }
-
