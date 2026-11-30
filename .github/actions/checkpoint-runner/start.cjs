@@ -5,7 +5,7 @@ const path = require('node:path');
 
 const directory = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP, 'runner-health-'));
 const script = path.join(__dirname, 'monitor.py');
-const args = [script, directory, process.execPath];
+const args = [script, directory];
 // Verify that the artifact service has a baseline before starting the workload.
 const baseline = spawnSync('python3', [...args, '--baseline'], { stdio: 'inherit' });
 if (baseline.error || baseline.status !== 0) {

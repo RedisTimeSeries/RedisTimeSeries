@@ -35,9 +35,9 @@ def snapshot():
         if quiet >= 300:
             print('::warning::No new test output for at least 5 minutes', flush=True)
 
-    for command in [['vm_stat'], ['sysctl', 'vm.swapusage'],
-                    ['sysctl', '-n', 'kern.memorystatus_vm_pressure_level'],
-                    ['ps', '-axo', 'pid=,ppid=,%cpu=,rss=,comm=']]:
+    for command in [['/usr/bin/vm_stat'], ['/usr/sbin/sysctl', 'vm.swapusage'],
+                    ['/usr/sbin/sysctl', '-n', 'kern.memorystatus_vm_pressure_level'],
+                    ['/bin/ps', '-axo', 'pid=,ppid=,%cpu=,rss=,comm=']]:
         try:
             result = subprocess.run(command, capture_output=True, text=True, timeout=10)
             output = result.stdout
@@ -46,7 +46,7 @@ def snapshot():
                 output = f'vm_pressure_level={level}'
                 if level in ('2', '4'):
                     print('::warning::macOS reports elevated VM pressure: ' + level, flush=True)
-            if command[0] == 'ps':
+            if command[0] == '/bin/ps':
                 # Exclude arguments and unrelated processes from the CI log.
                 rows = []
                 for line in output.splitlines():

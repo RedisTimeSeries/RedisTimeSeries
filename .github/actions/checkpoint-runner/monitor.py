@@ -7,16 +7,20 @@ import sys
 import time
 
 HERE = Path(__file__).resolve().parent
+PYTHON = str(Path(sys.executable).resolve(strict=True))
+# This action runs only on hosted macOS Intel, whose Node installation is here.
+# Never accept an executable from command-line input or resolve it through PATH.
+NODE = '/usr/local/bin/node'
 SAMPLER = HERE.parent / 'run-tests' / 'macos-resources.py'
 
 
-def monitor(directory, node, baseline):
+def monitor(directory, baseline):
     report = directory / 'runner-health.log'
     next_upload = time.monotonic() if baseline else time.monotonic() + 300
     prior_warning = False
     while True:
         started = time.monotonic()
-        result = subprocess.run([sys.executable, '-u', SAMPLER, '--once'], capture_output=True, text=True)
+        result = subprocess.run([PYTHON, '-u', SAMPLER, '--once'], capture_output=True, text=True)
         with report.open('a') as output:
             output.write(result.stdout)
             if result.returncode:
@@ -26,7 +30,7 @@ def monitor(directory, node, baseline):
             stamp = datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
             name = f'runner-health-{os.environ["GITHUB_RUN_ATTEMPT"]}-{stamp}'
             try:
-                subprocess.run([node, HERE / 'publish.mjs', name, report], check=True, timeout=45)
+                subprocess.run([NODE, HERE / 'publish.mjs', name, report], check=True, timeout=45)
             except (OSError, subprocess.SubprocessError) as error:
                 next_upload = time.monotonic()
                 if baseline:
@@ -43,4 +47,4 @@ def monitor(directory, node, baseline):
 
 
 if __name__ == '__main__':
-    monitor(Path(sys.argv[1]), sys.argv[2], '--baseline' in sys.argv[3:])
+    monitor(Path(sys.argv[1]), '--baseline' in sys.argv[2:])
