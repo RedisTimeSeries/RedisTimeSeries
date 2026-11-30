@@ -628,10 +628,9 @@ static void upsertCompaction(Series *series, UpsertCtx *uCtx) {
     }
     const GetSeriesFlags flags = GetSeriesFlags_SilentOperation | GetSeriesFlags_CheckForAcls;
     deleteReferenceToDeletedSeries(rts_staticCtx, series, flags);
-    CompactionRule *rule = series->rules;
     const timestamp_t upsertTimestamp = uCtx->sample.timestamp;
     const timestamp_t seriesLastTimestamp = series->lastTimestamp;
-    while (rule != NULL) {
+    for (CompactionRule *rule = series->rules; rule != NULL; rule = rule->nextRule) {
         const timestamp_t ruleTimebucket = rule->bucketDuration;
         const int64_t curAggWindowStart =
             CalcBucketStart(seriesLastTimestamp, ruleTimebucket, rule->timestampAlignment);
@@ -671,7 +670,6 @@ static void upsertCompaction(Series *series, UpsertCtx *uCtx) {
                 continue;
             }
         }
-        rule = rule->nextRule;
     }
 }
 
@@ -849,10 +847,9 @@ static void CompactionDelRange(Series *series,
 
     const GetSeriesFlags flags = GetSeriesFlags_SilentOperation | GetSeriesFlags_CheckForAcls;
     deleteReferenceToDeletedSeries(rts_staticCtx, series, flags);
-    CompactionRule *rule = series->rules;
     bool is_empty;
 
-    while (rule) {
+    for (CompactionRule *rule = series->rules; rule != NULL; rule = rule->nextRule) {
         const timestamp_t ruleTimebucket = rule->bucketDuration;
         const int64_t curAggWindowStart =
             CalcBucketStart(last_ts_before_deletion, ruleTimebucket, rule->timestampAlignment);
@@ -1007,8 +1004,6 @@ static void CompactionDelRange(Series *series,
             // to -1
             rule->startCurrentTimeBucket = is_empty ? -1LL : wind_start_normalized;
         }
-
-        rule = rule->nextRule;
     }
 }
 
