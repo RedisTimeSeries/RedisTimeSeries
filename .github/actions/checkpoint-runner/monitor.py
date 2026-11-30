@@ -11,6 +11,7 @@ PYTHON = str(Path(sys.executable).resolve(strict=True))
 # This action runs only on hosted macOS Intel, whose Node installation is here.
 # Never accept an executable from command-line input or resolve it through PATH.
 NODE = '/usr/local/bin/node'
+REPORT_FILENAME = 'runner-health.log'
 SAMPLER = HERE.parent / 'run-tests' / 'macos-resources.py'
 
 
@@ -18,7 +19,7 @@ def upload_report(directory, baseline):
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
     name = f'runner-health-{os.environ["GITHUB_RUN_ATTEMPT"]}-{stamp}'
     try:
-        subprocess.run([NODE, HERE / 'publish.mjs', name, 'runner-health.log'],
+        subprocess.run([NODE, HERE / 'publish.mjs', name, REPORT_FILENAME],
                        cwd=directory, check=True, timeout=45)
     except (OSError, subprocess.SubprocessError) as error:
         if baseline:
@@ -26,12 +27,12 @@ def upload_report(directory, baseline):
         print(f'Checkpoint upload failed: {error}', flush=True)
         # Keep pending samples and retry after the next sample.
         return False
-    (directory / 'runner-health.log').unlink()
+    (directory / REPORT_FILENAME).unlink()
     return True
 
 
 def monitor(directory, baseline):
-    report = directory / 'runner-health.log'
+    report = directory / REPORT_FILENAME
     next_upload = time.monotonic() if baseline else time.monotonic() + 300
     prior_warning = False
     while True:
