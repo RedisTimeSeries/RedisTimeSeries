@@ -36,5 +36,3 @@ def shard_connection(env, shard, protocol):
             yield connection
     finally:
         pool.disconnect()
-
-
