@@ -407,7 +407,8 @@ void *CopySeries(RedisModuleString *fromkey, RedisModuleString *tokey, const voi
     RedisModule_RetainString(NULL, tokey);
     dst->keyName = tokey;
 
-    // Copy labels
+    // A zero-length label allocation can still be owned by the source.
+    dst->labels = NULL;
     if (src->labelsCount > 0) {
         dst->labels = calloc(src->labelsCount, sizeof(Label));
         for (size_t i = 0; i < dst->labelsCount; i++) {
