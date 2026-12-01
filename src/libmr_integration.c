@@ -216,15 +216,31 @@ static void SerializationCtxWriteRedisString(WriteSerializationCtx *sctx,
     MR_SerializationCtxWriteBuffer(sctx, value, value_len + 1, error);
 }
 
+/* Returns NULL on a malformed field; every caller must treat NULL as a decode failure.
+ *
+ * Two wire-side hazards are handled here rather than at each call site:
+ *   - mr_BufferReaderReadBuff() (LibMR deps/LibMR/src/utils/buffer.c) assigns `len` from the
+ *     length declared on the wire *before* bounds-checking it, and returns NULL when the check
+ *     fails. So on failure `len` is an attacker-chosen value, not a real buffer length.
+ *   - SerializationCtxWriteRedisString() always writes the terminating NUL, so a well-formed
+ *     field has len >= 1. A zero-length field would underflow `len - 1` to SIZE_MAX. */
 static RedisModuleString *SerializationCtxReadRedisString(ReaderSerializationCtx *sctx,
                                                           MRError **error) {
-    size_t len;
+    size_t len = 0;
     const char *temp = MR_SerializationCtxReadBuffer(sctx, &len, error);
+    if (unlikely(temp == NULL || len == 0)) {
+        return NULL;
+    }
     return RedisModule_CreateString(NULL, temp, len - 1);
 }
 
 static void QueryPredicates_CleanupFailedDeserialization(QueryPredicates_Arg *predicates) {
     QueryPredicates_FreeUserName(predicates);
+    if (!predicates->predicates) {
+        QueryPredicates_FreeLimitLabels(predicates);
+        free(predicates);
+        return;
+    }
     if (predicates->predicates->list) {
         for (int i = 0; i < predicates->predicates->count; i++) {
             QueryPredicate *predicate = &predicates->predicates->list[i];
@@ -252,9 +268,14 @@ static void *QueryPredicates_ArgDeserialize_impl(ReaderSerializationCtx *sctx,
     QueryPredicates_Arg *predicates = calloc(1, sizeof *predicates);
     predicates->shouldReturnNull = false;
     predicates->refCount = 1;
-    /* Username from wire as stored; empty vs NULL is interpreted only in ApplyCtxUser(). */
+    /* Username from wire as stored; empty vs NULL is interpreted only in ApplyCtxUser().
+     * QueryPredicates_ArgSerialize() writes a 1-byte buffer even for a NULL userName, so a NULL
+     * here means the field itself was malformed, not that no user was set. */
     predicates->userName = SerializationCtxReadRedisString(sctx, error);
     predicates->predicates = calloc(1, sizeof *predicates->predicates);
+    if (unlikely(!predicates->userName)) {
+        goto err;
+    }
     predicates->predicates->count = MR_SerializationCtxReadLongLong(sctx, error);
     predicates->predicates->ref = 1;
     predicates->withLabels = MR_SerializationCtxReadLongLong(sctx, error);
@@ -268,47 +289,78 @@ static void *QueryPredicates_ArgDeserialize_impl(ReaderSerializationCtx *sctx,
     if (unlikely(expect_resp && (bool)predicates->resp3 != predicates->resp3)) {
         goto err;
     }
+    /* Every bail below is unconditional. Gating them on `expect_resp` made them dead code on the
+     * second (expect_resp=false) pass, so a malformed record was decoded to completion there with
+     * no bounds or allocation checks at all. The two passes exist only because older shards do not
+     * write the resp3 field; a legitimate old-format record still parses cleanly on pass two. */
+    if (unlikely(*error != NULL)) {
+        goto err;
+    }
 
-    predicates->limitLabels = calloc(predicates->limitLabelsSize, sizeof *predicates->limitLabels);
+    /* limitLabelsSize later bounds a copy into the fixed-size limitLabels[LIMIT_LABELS_SIZE] stack
+     * arrays of MGetArgs/MRangeArgs (TS_INTERNAL_MGET/MRANGE). The client parser caps it at
+     * LIMIT_LABELS_SIZE (query_language.c), so a larger value can only come from a crafted record;
+     * without this bound it overflows that stack array with attacker-supplied pointers. */
+    if (unlikely(predicates->limitLabelsSize > LIMIT_LABELS_SIZE)) {
+        goto err;
+    }
+
+    predicates->limitLabels =
+        rts_try_calloc(predicates->limitLabelsSize, sizeof *predicates->limitLabels);
+    if (unlikely(predicates->limitLabelsSize > 0 && !predicates->limitLabels)) {
+        goto err;
+    }
     for (int i = 0; i < predicates->limitLabelsSize; ++i) {
         predicates->limitLabels[i] = SerializationCtxReadRedisString(sctx, error);
-        if (unlikely(expect_resp && *error)) {
+        if (unlikely(*error || !predicates->limitLabels[i])) {
             goto err;
         }
     }
 
+    /* `count` is attacker-controlled and unbounded; rts_try_calloc() returns NULL instead of
+     * aborting the process the way RedisModule_Calloc does (see common.h), so an inflated count
+     * fails the allocation and lands on the error path rather than taking the shard down. */
+    if (unlikely(predicates->predicates->count > SIZE_MAX / sizeof *predicates->predicates->list)) {
+        goto err;
+    }
     predicates->predicates->list =
-        calloc(predicates->predicates->count, sizeof *predicates->predicates->list);
-    for (int i = 0; i < predicates->predicates->count; i++) {
+        rts_try_calloc(predicates->predicates->count, sizeof *predicates->predicates->list);
+    if (unlikely(predicates->predicates->count > 0 && !predicates->predicates->list)) {
+        goto err;
+    }
+    for (size_t i = 0; i < predicates->predicates->count; i++) {
         QueryPredicate *predicate = &predicates->predicates->list[i];
         // decode type
         predicate->type = MR_SerializationCtxReadLongLong(sctx, error);
-        if (unlikely(expect_resp && *error)) {
+        if (unlikely(*error != NULL)) {
             goto err;
         }
 
         // decode key
         predicate->key = SerializationCtxReadRedisString(sctx, error);
-        if (unlikely(expect_resp && *error)) {
+        if (unlikely(*error || !predicate->key)) {
             goto err;
         }
 
         // decode values
-        predicate->valueListCount = MR_SerializationCtxReadLongLong(sctx, error);
-        if (unlikely(expect_resp && *error)) {
+        const long long valueListCount = MR_SerializationCtxReadLongLong(sctx, error);
+        if (unlikely(*error || valueListCount < 0 ||
+                     (size_t)valueListCount > SIZE_MAX / sizeof *predicate->valuesList)) {
             goto err;
         }
+        predicate->valueListCount = valueListCount;
 
-        predicate->valuesList = calloc(predicate->valueListCount, sizeof *predicate->valuesList);
+        predicate->valuesList =
+            rts_try_calloc(predicate->valueListCount, sizeof *predicate->valuesList);
+        if (unlikely(predicate->valueListCount > 0 && !predicate->valuesList)) {
+            goto err;
+        }
         for (int value_index = 0; value_index < predicate->valueListCount; value_index++) {
             predicate->valuesList[value_index] = SerializationCtxReadRedisString(sctx, error);
-            if (unlikely(expect_resp && *error)) {
+            if (unlikely(*error || !predicate->valuesList[value_index])) {
                 goto err;
             }
         }
-    }
-    if (unlikely(expect_resp && *error)) {
-        goto err;
     }
 
     predicates->numAggClasses = MR_SerializationCtxReadLongLong(sctx, error);
@@ -343,7 +395,7 @@ static void *QueryPredicates_ArgDeserialize_impl(ReaderSerializationCtx *sctx,
     }
     predicates->excludeEmpty = MR_SerializationCtxReadLongLong(sctx, error);
 
-    if (unlikely(expect_resp && *error)) {
+    if (unlikely(*error != NULL)) {
         goto err;
     }
 
@@ -451,7 +503,9 @@ static void *QueryLabelsArg_Deserialize(ReaderSerializationCtx *sctx, MRError **
     a->subtype = MR_SerializationCtxReadLongLong(sctx, error);
     a->label = SerializationCtxReadRedisString(sctx, error);
     a->hasFilter = MR_SerializationCtxReadLongLong(sctx, error);
-    if (*error) {
+    /* QueryLabelsArg_Serialize() writes a 1-byte buffer even for a NULL userName/label, so NULL
+     * here means a malformed field rather than an absent one. */
+    if (*error || !a->userName || !a->label) {
         goto err;
     }
     if (!a->hasFilter) {
@@ -478,7 +532,7 @@ static void *QueryLabelsArg_Deserialize(ReaderSerializationCtx *sctx, MRError **
             goto err;
         }
         predicate->key = SerializationCtxReadRedisString(sctx, error);
-        if (*error) {
+        if (*error || !predicate->key) {
             goto err;
         }
         predicate->valueListCount = MR_SerializationCtxReadLongLong(sctx, error);
@@ -492,7 +546,7 @@ static void *QueryLabelsArg_Deserialize(ReaderSerializationCtx *sctx, MRError **
         }
         for (size_t value_index = 0; value_index < predicate->valueListCount; value_index++) {
             predicate->valuesList[value_index] = SerializationCtxReadRedisString(sctx, error);
-            if (*error) {
+            if (*error || !predicate->valuesList[value_index]) {
                 goto err;
             }
         }
@@ -974,6 +1028,18 @@ static Record *MR_RecordCreate(MRRecordType *type, size_t size) {
     Record *ret = malloc(size);
     ret->recordType = type;
     return ret;
+}
+
+/* Upper bound on how much a container record pre-allocates from a wire-supplied element count.
+ * Beyond this the array is grown on demand, so an inflated count costs a few reallocs instead of
+ * one huge allocation. */
+#define MR_RECORD_MAX_INIT_CAP 1024
+
+static size_t MR_RecordInitCap(long long wireCount) {
+    if (wireCount <= 0) {
+        return 0;
+    }
+    return wireCount < MR_RECORD_MAX_INIT_CAP ? (size_t)wireCount : MR_RECORD_MAX_INIT_CAP;
 }
 
 static void TS_INTERNAL_SLOT_RANGES(RedisModuleCtx *ctx, void *args) {
@@ -1536,13 +1602,27 @@ static void StringRecord_Free(void *base) {
 
 static void StringRecord_Serialize(WriteSerializationCtx *sctx, void *base, MRError **error) {
     StringRecord *r = (StringRecord *)base;
-    MR_SerializationCtxWriteBuffer(sctx, r->str, r->len, error);
+    /* str is NULL for the empty record StringRecord_Deserialize() returns on malformed input. */
+    MR_SerializationCtxWriteBuffer(sctx, r->str ? r->str : "", r->str ? r->len : 0, error);
 }
 
+/* A record deserializer must never return NULL: LibMR's MR_RecordDeSerialize()
+ * (deps/LibMR/src/record.c) writes r->recordType through the returned pointer without checking it.
+ * So a malformed record is reported as an empty record of the expected type instead - the message
+ * contributes no data and every consumer stays on well-defined memory. */
 static void *StringRecord_Deserialize(ReaderSerializationCtx *sctx, MRError **error) {
-    size_t size;
+    size_t size = 0;
     const char *temp = MR_SerializationCtxReadBuffer(sctx, &size, error);
-    char *temp1 = malloc(size);
+    /* On an out-of-bounds read the reader returns NULL but still reports the length declared on the
+     * wire (LibMR deps/LibMR/src/utils/buffer.c), so `size` cannot be trusted unless temp != NULL.
+     */
+    if (unlikely(temp == NULL)) {
+        return StringRecord_Create(NULL, 0);
+    }
+    char *temp1 = rts_try_alloc(size > 0 ? size : 1);
+    if (unlikely(temp1 == NULL)) {
+        return StringRecord_Create(NULL, 0);
+    }
     memcpy(temp1, temp, size);
     return StringRecord_Create(temp1, size);
 }
@@ -1558,7 +1638,8 @@ static char *StringRecordGet(Record *base, size_t *len) {
 static void StringRecord_SendReply(RedisModuleCtx *rctx, void *r) {
     size_t listLen;
     char *str = StringRecordGet(r, &listLen);
-    RedisModule_ReplyWithStringBuffer(rctx, str, listLen);
+    /* str is NULL for the empty record StringRecord_Deserialize() returns on malformed input. */
+    RedisModule_ReplyWithStringBuffer(rctx, str ? str : "", str ? listLen : 0);
 }
 
 static Record *StringRecord_Create(char *val, size_t len) {
@@ -1625,9 +1706,19 @@ static void MapRecord_Serialize(WriteSerializationCtx *sctx, void *arg, MRError 
 }
 
 static void *MapRecord_Deserialize(ReaderSerializationCtx *sctx, MRError **error) {
-    size_t size = (size_t)MR_SerializationCtxReadLongLong(sctx, error);
-    Record *r = MapRecord_Create(size);
-    for (size_t i = 0; i < size; ++i) {
+    const long long size = MR_SerializationCtxReadLongLong(sctx, error);
+    /* `size` is taken straight off the wire, so it is not a trustworthy element count: it bounds
+     * both the pre-allocation and the decode loop. Pre-allocate only up to a sane cap (the array
+     * grows on demand in MapRecord_Add) and stop decoding once the buffer runs out, which is the
+     * only cross-check available - LibMR exposes no remaining-length accessor. */
+    Record *r = MapRecord_Create(MR_RecordInitCap(size));
+    if (unlikely(*error || size < 0)) {
+        return r;
+    }
+    for (long long i = 0; i < size; ++i) {
+        if (unlikely(MR_SerializationCtxReaderIsDepleted(sctx))) {
+            break;
+        }
         MapRecord_Add(r, MR_RecordDeSerialize(sctx));
     }
     return r;
@@ -1690,9 +1781,17 @@ static void ListRecord_Serialize(WriteSerializationCtx *sctx, void *arg, MRError
 }
 
 static void *ListRecord_Deserialize(ReaderSerializationCtx *sctx, MRError **error) {
-    size_t size = (size_t)MR_SerializationCtxReadLongLong(sctx, error);
-    Record *r = ListRecord_Create(size);
-    for (size_t i = 0; i < size; ++i) {
+    const long long size = MR_SerializationCtxReadLongLong(sctx, error);
+    /* See MapRecord_Deserialize(): the wire element count bounds neither the allocation nor the
+     * loop on its own. */
+    Record *r = ListRecord_Create(MR_RecordInitCap(size));
+    if (unlikely(*error || size < 0)) {
+        return r;
+    }
+    for (long long i = 0; i < size; ++i) {
+        if (unlikely(MR_SerializationCtxReaderIsDepleted(sctx))) {
+            break;
+        }
         ListRecord_Add(r, MR_RecordDeSerialize(sctx));
     }
     return r;
@@ -1790,22 +1889,111 @@ void SeriesRecord_Serialize(WriteSerializationCtx *sctx, void *arg, MRError **er
     }
 }
 
+/* Drop everything decoded so far and return a self-consistent empty record.
+ *
+ * SeriesRecord_Deserialize() cannot report failure by returning NULL - LibMR's
+ * MR_RecordDeSerialize() (deps/LibMR/src/record.c) writes recordType through the returned pointer
+ * without a NULL check - so a rejected record becomes an empty one: no labels, no chunks, a valid
+ * chunk class and a non-NULL keyName, which is what SeriesRecord_ObjectFree(),
+ * SeriesRecord_SendReply() and SeriesRecord_IntoSeries() all require. */
+static void *SeriesRecord_Reject(SeriesRecord *series) {
+    if (series->labels) {
+        for (size_t i = 0; i < series->labelsCount; i++) {
+            if (series->labels[i].key) {
+                RedisModule_FreeString(NULL, series->labels[i].key);
+            }
+            if (series->labels[i].value) {
+                RedisModule_FreeString(NULL, series->labels[i].value);
+            }
+        }
+        free(series->labels);
+        series->labels = NULL;
+    }
+    series->labelsCount = 0;
+
+    if (series->chunks) {
+        if (series->funcs) {
+            for (size_t i = 0; i < series->chunkCount; i++) {
+                if (series->chunks[i]) {
+                    series->funcs->FreeChunk(series->chunks[i]);
+                }
+            }
+        }
+        free(series->chunks);
+        series->chunks = NULL;
+    }
+    series->chunkCount = 0;
+
+    if (!series->keyName) {
+        series->keyName = RedisModule_CreateString(NULL, "", 0);
+    }
+    if (!series->funcs) {
+        series->chunkType = CHUNK_REGULAR;
+        series->funcs = GetChunkClass(CHUNK_REGULAR);
+    }
+    RedisModule_Log(rts_staticCtx, "warning", "Discarded a malformed inter-shard series record");
+    return &series->base;
+}
+
 void *SeriesRecord_Deserialize(ReaderSerializationCtx *sctx, MRError **error) {
     SeriesRecord *series = (SeriesRecord *)MR_RecordCreate(SeriesRecordType, sizeof(*series));
+    /* MR_RecordCreate() does not zero the allocation, and the bails below can leave any field
+     * unwritten, so establish the empty state up front. */
+    series->keyName = NULL;
+    series->funcs = NULL;
+    series->labels = NULL;
+    series->labelsCount = 0;
+    series->chunks = NULL;
+    series->chunkCount = 0;
+
     series->chunkType = MR_SerializationCtxReadLongLong(sctx, error);
+    /* GetChunkClass() returns NULL for anything that is not REGULAR or COMPRESSED, and the result
+     * is dereferenced below as series->funcs->MRDeserialize. */
     series->funcs = GetChunkClass(series->chunkType);
-    series->keyName = SerializationCtxReadRedisString(sctx, error);
-    series->labelsCount = MR_SerializationCtxReadLongLong(sctx, error);
-    series->labels = calloc(series->labelsCount, sizeof(Label));
-    for (int i = 0; i < series->labelsCount; i++) {
-        series->labels[i].key = SerializationCtxReadRedisString(sctx, error);
-        series->labels[i].value = SerializationCtxReadRedisString(sctx, error);
+    if (unlikely(*error || !series->funcs)) {
+        return SeriesRecord_Reject(series);
     }
 
-    series->chunkCount = MR_SerializationCtxReadLongLong(sctx, error);
-    series->chunks = calloc(series->chunkCount, sizeof(Chunk_t *));
-    for (int i = 0; i < series->chunkCount; i++) {
-        series->funcs->MRDeserialize(&series->chunks[i], sctx);
+    series->keyName = SerializationCtxReadRedisString(sctx, error);
+    if (unlikely(*error || !series->keyName)) {
+        return SeriesRecord_Reject(series);
+    }
+
+    /* Cap labelsCount the way series_rdb_load() does (src/rdb.c), so the two materialization paths
+     * agree on what a plausible series looks like. */
+    const long long labelsCount = MR_SerializationCtxReadLongLong(sctx, error);
+    if (unlikely(*error || labelsCount < 0 || labelsCount > TS_MAX_LABELS_COUNT)) {
+        return SeriesRecord_Reject(series);
+    }
+    series->labels = rts_try_calloc(labelsCount, sizeof(Label));
+    if (unlikely(labelsCount > 0 && !series->labels)) {
+        return SeriesRecord_Reject(series);
+    }
+    /* Grow labelsCount only over fully decoded entries, so the cleanup paths free exactly what was
+     * allocated. */
+    for (long long i = 0; i < labelsCount; i++) {
+        series->labels[i].key = SerializationCtxReadRedisString(sctx, error);
+        series->labels[i].value = SerializationCtxReadRedisString(sctx, error);
+        series->labelsCount = i + 1;
+        if (unlikely(*error || !series->labels[i].key || !series->labels[i].value)) {
+            return SeriesRecord_Reject(series);
+        }
+    }
+
+    const long long chunkCount = MR_SerializationCtxReadLongLong(sctx, error);
+    if (unlikely(*error || chunkCount < 0 || (size_t)chunkCount > SIZE_MAX / sizeof(Chunk_t *))) {
+        return SeriesRecord_Reject(series);
+    }
+    series->chunks = rts_try_calloc(chunkCount, sizeof(Chunk_t *));
+    if (unlikely(chunkCount > 0 && !series->chunks)) {
+        return SeriesRecord_Reject(series);
+    }
+    for (long long i = 0; i < chunkCount; i++) {
+        if (unlikely(series->funcs->MRDeserialize(&series->chunks[i], sctx) != TSDB_OK ||
+                     !series->chunks[i])) {
+            return SeriesRecord_Reject(series);
+        }
+        series->chunkCount = i + 1;
     }
     return &series->base;
 }
