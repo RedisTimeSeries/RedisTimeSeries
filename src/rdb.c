@@ -15,6 +15,7 @@
 #include "module.h"
 
 #include <inttypes.h>
+#include <limits.h>
 #include <string.h>
 #include <rmutil/alloc.h>
 
@@ -23,7 +24,8 @@ int last_rdb_load_version;
 void *series_rdb_load(RedisModuleIO *io, int encver) {
     last_rdb_load_version = encver;
     if (encver < TS_ENC_VER || encver > TS_LATEST_ENCVER) {
-        RedisModule_LogIOError(io, "error", "data is not in the correct encoding");
+        RedisModule_LogIOError(
+            io, REDISMODULE_LOGLEVEL_WARNING, "data is not in the correct encoding");
         return NULL;
     }
 
@@ -40,7 +42,8 @@ void *series_rdb_load(RedisModuleIO *io, int encver) {
         cCtx.chunkSizeBytes *= SAMPLE_SIZE;
     }
     if (cCtx.chunkSizeBytes == 0 || cCtx.chunkSizeBytes % 8 != 0) {
-        RedisModule_LogIOError(io, "error", "chunkSizeBytes must be a non-zero multiple of 8");
+        RedisModule_LogIOError(
+            io, REDISMODULE_LOGLEVEL_WARNING, "chunkSizeBytes must be a non-zero multiple of 8");
         err = true;
         return NULL;
     }
@@ -66,14 +69,25 @@ void *series_rdb_load(RedisModuleIO *io, int encver) {
         Load_IOError_OrDefault(io, err, NULL, encver >= TS_CREATE_IGNORE_VER, 0.0);
 
     cCtx.labelsCount = LoadUnsigned_IOError(io, err, NULL);
-    cCtx.labels = rts_try_calloc(cCtx.labelsCount, sizeof *cCtx.labels);
-    errdefer(err, if (!series && cCtx.labels) FreeLabels(cCtx.labels, cCtx.labelsCount));
-    if (unlikely(cCtx.labelsCount > 0 && cCtx.labels == NULL)) {
-        RedisModule_LogIOError(io, "error", "OOM allocating labels");
+    if (unlikely(cCtx.labelsCount > TS_MAX_LABELS_COUNT)) {
+        RedisModule_LogIOError(io, REDISMODULE_LOGLEVEL_WARNING, "labelsCount is too large");
         err = true;
         return NULL;
     }
-    for (int i = 0; i < cCtx.labelsCount; i++) {
+    if (unlikely(cCtx.labelsCount > 0 && cCtx.labelsCount > (SIZE_MAX / sizeof(*cCtx.labels)))) {
+        RedisModule_LogIOError(
+            io, REDISMODULE_LOGLEVEL_WARNING, "labelsCount overflows allocation");
+        err = true;
+        return NULL;
+    }
+    cCtx.labels = rts_try_calloc(cCtx.labelsCount, sizeof *cCtx.labels);
+    errdefer(err, if (!series && cCtx.labels) FreeLabels(cCtx.labels, cCtx.labelsCount));
+    if (unlikely(cCtx.labelsCount > 0 && cCtx.labels == NULL)) {
+        RedisModule_LogIOError(io, REDISMODULE_LOGLEVEL_WARNING, "OOM allocating labels");
+        err = true;
+        return NULL;
+    }
+    for (size_t i = 0; i < cCtx.labelsCount; i++) {
         cCtx.labels[i].key = LoadString_IOError(io, err, NULL);
         cCtx.labels[i].value = LoadString_IOError(io, err, NULL);
     }
@@ -84,8 +98,10 @@ void *series_rdb_load(RedisModuleIO *io, int encver) {
     errdefer(err, FreeSeries(series));
 
     const uint64_t rulesCount = LoadUnsigned_IOError(io, err, NULL);
-    for (int i = 0; i < rulesCount; i++) {
-        RedisModuleString *destKey = LoadString_IOError(io, err, NULL);
+    for (uint64_t i = 0; i < rulesCount; i++) {
+        // __blocked: on clang the errdefer block must see `destKey = NULL` below, or it frees
+        // the key a second time after the rule (and FreeSeries) took ownership of it.
+        __blocked RedisModuleString *destKey = LoadString_IOError(io, err, NULL);
         // clean if there is a key name which been alloced but not added to series yet
         errdefer(err, if (destKey) RedisModule_FreeString(NULL, destKey));
 
@@ -97,7 +113,8 @@ void *series_rdb_load(RedisModuleIO *io, int encver) {
 
         CompactionRule *rule = NewRule(destKey, aggType, bucketDuration, timestampAlignment);
         if (rule == NULL) {
-            RedisModule_LogIOError(io, "error", "Failed to create rule while loading from RDB");
+            RedisModule_LogIOError(
+                io, REDISMODULE_LOGLEVEL_WARNING, "Failed to create rule while loading from RDB");
             err = true;
             return NULL;
         }
@@ -105,11 +122,12 @@ void *series_rdb_load(RedisModuleIO *io, int encver) {
 
         rule->startCurrentTimeBucket = startCurrentTimeBucket;
 
-        rule->validSamplesInBucket =
-            Load_IOError_OrDefault(io, err, NULL, encver >= TS_NAN_SUPPORT_VER, true);
-
+        // Link the rule before any further read, so FreeSeries frees it if that read fails.
         rule->nextRule = series->rules;
         series->rules = rule;
+
+        rule->validSamplesInBucket =
+            Load_IOError_OrDefault(io, err, NULL, encver >= TS_NAN_SUPPORT_VER, true);
 
         if (rule->aggClass->readContext(rule->aggContext, io, encver)) {
             err = true;
@@ -134,7 +152,8 @@ void *series_rdb_load(RedisModuleIO *io, int encver) {
         dictOperator(series->chunks, NULL, 0, DICT_OP_DEL);
         const uint64_t numChunks = LoadUnsigned_IOError(io, err, NULL);
         if (numChunks == 0) {
-            RedisModule_LogIOError(io, "error", "time series must contain a chunk");
+            RedisModule_LogIOError(
+                io, REDISMODULE_LOGLEVEL_WARNING, "time series must contain a chunk");
             err = true;
             return NULL;
         }
@@ -147,7 +166,7 @@ void *series_rdb_load(RedisModuleIO *io, int encver) {
             const uint64_t chunkSamples = series->funcs->GetNumOfSample(chunk);
             // Reject a count that would wrap the running total.
             if (chunkSamples > UINT64_MAX - loadedSamples) {
-                RedisModule_LogIOError(io, "error", "totalSamples overflow");
+                RedisModule_LogIOError(io, REDISMODULE_LOGLEVEL_WARNING, "totalSamples overflow");
                 // The dictionary does not own this chunk until insertion succeeds.
                 series->funcs->FreeChunk(chunk);
                 err = true;
@@ -156,7 +175,8 @@ void *series_rdb_load(RedisModuleIO *io, int encver) {
             if (dictOperator(
                     series->chunks, chunk, series->funcs->GetFirstTimestamp(chunk), DICT_OP_SET) ==
                 REDISMODULE_ERR) {
-                RedisModule_LogIOError(io, "error", "duplicate chunk start timestamp");
+                RedisModule_LogIOError(
+                    io, REDISMODULE_LOGLEVEL_WARNING, "duplicate chunk start timestamp");
                 // Insertion failed, so FreeSeries will not release this chunk.
                 series->funcs->FreeChunk(chunk);
                 err = true;
@@ -165,13 +185,17 @@ void *series_rdb_load(RedisModuleIO *io, int encver) {
             // Count each successfully loaded chunk once.
             loadedSamples += chunkSamples;
         }
-        // The serialized total must match the counts stored in the loaded chunks.
+        // Derive totalSamples from the chunks we just validated instead of trusting the
+        // serialized metadata. Older RedisTimeSeries versions could persist a stale
+        // totalSamples value, and mixed-version rolling upgrades must remain load-compatible.
+        // Using the validated chunk counts also prevents malformed metadata from creating an
+        // inconsistent in-memory Series.
         if (loadedSamples != totalSamples) {
-            RedisModule_LogIOError(io, "error", "totalSamples does not match loaded chunks");
-            err = true;
-            return NULL;
+            RedisModule_LogIOError(io,
+                                   REDISMODULE_LOGLEVEL_WARNING,
+                                   "totalSamples does not match loaded chunks; using loaded count");
         }
-        series->totalSamples = totalSamples;
+        series->totalSamples = loadedSamples;
         series->duplicatePolicy = duplicatePolicy;
         series->srcKey = srcKey;
         series->lastTimestamp = lastTimestamp;
