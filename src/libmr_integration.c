@@ -697,6 +697,20 @@ _cleanup:
 #define should_finalize_last_bucket(pred, series)                                                  \
     ((pred)->latest && (series)->srcKey && (pred)->endTimestamp > (series)->lastTimestamp)
 
+// Reject the complete query before producing any shard results. The caller
+// holds the context lock and remains responsible for its resources and user.
+static bool CheckShardSeriesPermissions(ExecutionCtx *rctx, RedisModuleDict *result) {
+    if (CheckDictSeriesPermissions(
+            rts_staticCtx, result, GetSeriesFlags_CheckForAcls | GetSeriesFlags_SilentOperation) !=
+        GetSeriesResult_PermissionError) {
+        return true;
+    }
+    const char *error = "NOPERM TSDB: current user doesn't have read permission to one or more "
+                        "keys that match the specified filter";
+    MR_ExecutionCtxSetError(rctx, error, strlen(error));
+    return false;
+}
+
 Record *ShardSeriesMapper(ExecutionCtx *rctx, void *arg) {
     QueryPredicates_Arg *predicates = arg;
 
@@ -711,14 +725,7 @@ Record *ShardSeriesMapper(ExecutionCtx *rctx, void *arg) {
     RedisModuleDict *result = QueryIndex(
         rts_staticCtx, predicates->predicates->list, predicates->predicates->count, NULL);
 
-    // Match the internal protocol: reject the complete query if any matching
-    // series is unreadable, before producing a shard result.
-    if (CheckDictSeriesPermissions(
-            rts_staticCtx, result, GetSeriesFlags_CheckForAcls | GetSeriesFlags_SilentOperation) ==
-        GetSeriesResult_PermissionError) {
-        const char *error = "NOPERM TSDB: current user doesn't have read permission to one or more "
-                            "keys that match the specified filter";
-        MR_ExecutionCtxSetError(rctx, error, strlen(error));
+    if (!CheckShardSeriesPermissions(rctx, result)) {
         RedisModule_FreeDict(rts_staticCtx, result);
         ReleaseCtxUser(rts_staticCtx);
         RedisModule_ThreadSafeContextUnlock(rts_staticCtx);
@@ -785,14 +792,7 @@ Record *ShardMgetMapper(ExecutionCtx *rctx, void *arg) {
     RedisModuleDict *result = QueryIndex(
         rts_staticCtx, predicates->predicates->list, predicates->predicates->count, NULL);
 
-    // Match the internal protocol: reject the complete query if any matching
-    // series is unreadable, before producing a shard result.
-    if (CheckDictSeriesPermissions(
-            rts_staticCtx, result, GetSeriesFlags_CheckForAcls | GetSeriesFlags_SilentOperation) ==
-        GetSeriesResult_PermissionError) {
-        const char *error = "NOPERM TSDB: current user doesn't have read permission to one or more "
-                            "keys that match the specified filter";
-        MR_ExecutionCtxSetError(rctx, error, strlen(error));
+    if (!CheckShardSeriesPermissions(rctx, result)) {
         RedisModule_FreeDict(rts_staticCtx, result);
         free(limitLabelsStr);
         ReleaseCtxUser(rts_staticCtx);
