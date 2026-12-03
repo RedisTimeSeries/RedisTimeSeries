@@ -102,15 +102,34 @@ static void *QueryPredicates_Duplicate(void *arg) {
 static char *QueryPredicates_ToString(void *arg) {
     QueryPredicates_Arg *predicate_list = arg;
     char out[250];
-    int index = 0;
-    index += sprintf(out, "QueryPredicates: len: %lu; ", predicate_list->predicates->count);
-    for (int i = 0; i < predicate_list->predicates->count; i++) {
+    size_t used = 0;
+    int written = snprintf(out, sizeof(out), "QueryPredicates: len: %zu; ",
+                           predicate_list->predicates->count);
+    if (written < 0) {
+        out[0] = '\0';
+    } else if ((size_t)written >= sizeof(out)) {
+        used = sizeof(out) - 1;
+    } else {
+        used = (size_t)written;
+    }
+
+    for (size_t i = 0; i < predicate_list->predicates->count && used < sizeof(out) - 1; i++) {
         QueryPredicate *predicate = predicate_list->predicates->list + i;
-        size_t len;
-        index += sprintf(out + index,
-                         "'%s=%s' ",
-                         RedisModule_StringPtrLen(predicate->key, &len),
-                         RedisModule_StringPtrLen(predicate->valuesList[0], &len));
+        if (!predicate->key || predicate->valueListCount == 0 || !predicate->valuesList) {
+            continue;
+        }
+        const char *key = RedisModule_StringPtrLen(predicate->key, NULL);
+        const char *value = RedisModule_StringPtrLen(predicate->valuesList[0], NULL);
+        size_t remaining = sizeof(out) - used;
+        written = snprintf(out + used, remaining, "'%s=%s' ", key, value);
+        if (written < 0) {
+            break;
+        }
+        if ((size_t)written >= remaining) {
+            used = sizeof(out) - 1;
+            break;
+        }
+        used += (size_t)written;
     }
     return strdup(out);
 }
@@ -1918,17 +1937,15 @@ static void *SeriesRecord_Reject(SeriesRecord *series) {
     }
     series->labelsCount = 0;
 
-    if (series->chunks) {
-        if (series->funcs) {
-            for (size_t i = 0; i < series->chunkCount; i++) {
-                if (series->chunks[i]) {
-                    series->funcs->FreeChunk(series->chunks[i]);
-                }
+    if (series->chunks && series->funcs) {
+        for (size_t i = 0; i < series->chunkCount; i++) {
+            if (series->chunks[i]) {
+                series->funcs->FreeChunk(series->chunks[i]);
             }
         }
-        free(series->chunks);
-        series->chunks = NULL;
     }
+    free(series->chunks);
+    series->chunks = NULL;
     series->chunkCount = 0;
 
     if (!series->keyName) {

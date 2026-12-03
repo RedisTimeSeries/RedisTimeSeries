@@ -65,7 +65,7 @@ static void wire_stub_FreeString(RedisModuleCtx *ctx, RedisModuleString *str) {
     wire_live_strings--;
 }
 
-static void wire_stub_Log(RedisModuleCtx *ctx, const char *level, const char *fmt, ...) {
+static void wire_stub_Log(RedisModuleCtx *ctx, const char *level, const char *fmt, ...) { // NOSONAR: matches RedisModule_Log's variadic API.
     (void)ctx;
     (void)level;
     (void)fmt; // no-op; the rejection path logs a warning
