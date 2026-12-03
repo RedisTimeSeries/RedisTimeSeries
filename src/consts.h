@@ -129,8 +129,8 @@ typedef enum LibmrProtocol
 #define LIBMR_PROTOCOL_GEARS_STR "GEARS"
 #define LIBMR_PROTOCOL_INTERNAL_STR "INTERNAL"
 
-static inline __attribute__((always_inline)) const char *LibmrProtocolToString(
-    const LibmrProtocol protocol) {
+static inline __attribute__((always_inline))
+const char *LibmrProtocolToString(const LibmrProtocol protocol) {
     switch (protocol) {
         case LIBMR_PROTOCOL_UNKNOWN:
             return LIBMR_PROTOCOL_UNKNOWN_STR;
@@ -157,6 +157,10 @@ typedef enum
 #define TS_ADD_DUPLICATE_POLICY_ARG "ON_DUPLICATE"
 #define UNCOMPRESSED_ARG_STR "uncompressed"
 #define COMPRESSED_GORILLA_ARG_STR "compressed"
+
+// Max number of label key/value pairs allowed on a series.
+// This is enforced on command parsing and during RDB load.
+#define TS_MAX_LABELS_COUNT 1024
 
 // DC - Don't Care (Arbitrary value)
 #define DC 0
@@ -196,7 +200,7 @@ extern bool _dontAssertOnFailiure;
         } else {                                                                                   \
             extern RedisModuleCtx *rts_staticCtx;                                                  \
             if (unlikely(cond)) {                                                                  \
-                RedisModule_Log(rts_staticCtx, "warning", ##__VA_ARGS__);                          \
+                RedisModule_Log(rts_staticCtx, REDISMODULE_LOGLEVEL_WARNING, ##__VA_ARGS__);       \
             }                                                                                      \
         }                                                                                          \
     } while (0)
@@ -205,7 +209,7 @@ extern bool _dontAssertOnFailiure;
     do {                                                                                           \
         extern RedisModuleCtx *rts_staticCtx;                                                      \
         if (unlikely(cond)) {                                                                      \
-            RedisModule_Log(rts_staticCtx, "warning", ##__VA_ARGS__);                              \
+            RedisModule_Log(rts_staticCtx, REDISMODULE_LOGLEVEL_WARNING, ##__VA_ARGS__);           \
         }                                                                                          \
     } while (0)
 #endif
