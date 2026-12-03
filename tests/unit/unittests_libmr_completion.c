@@ -77,6 +77,16 @@ static int completion_header(RedisModuleCtx *ctx, long len) {
     headers++;
     return REDISMODULE_OK;
 }
+
+/* The completion test is linked against the module for shared helpers. Override
+ * this helper so the happy path uses the reply stubs in this test executable.
+ */
+void ReplyWithMapOrArray(RedisModuleCtx *ctx, long len, bool divide_by_two) {
+    if (_ReplyMap(ctx))
+        RedisModule_ReplyWithMap(ctx, divide_by_two ? len / 2 : len);
+    else
+        RedisModule_ReplyWithArray(ctx, len);
+}
 static int completion_reply_error(RedisModuleCtx *ctx, const char *error) {
     (void)ctx;
 
