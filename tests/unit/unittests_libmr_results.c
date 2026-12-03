@@ -19,7 +19,10 @@ typedef struct
     size_t len;
 } TestGearsResults;
 
-static MRRecordType test_list_type, test_map_type, test_series_type, test_string_type;
+static MRRecordType test_list_type;
+static MRRecordType test_map_type;
+static MRRecordType test_series_type;
+static MRRecordType test_string_type;
 static MRRecordType *test_list_record_type(void) {
     return &test_list_type;
 }
@@ -45,7 +48,7 @@ static Record *test_gears_result(ExecutionCtx *ctx, size_t i) {
 #define GetStringRecordType test_string_record_type
 #define MR_ExecutionCtxGetResultsLen test_gears_result_count
 #define MR_ExecutionCtxGetResult test_gears_result
-#include "libmr_result_validation.h"
+#include "libmr_result_validation.h" // NOSONAR: Include after mock definitions to inject the test result providers.
 #undef GetListRecordType
 #undef GetMapRecordType
 #undef GetSeriesRecordType
@@ -56,11 +59,20 @@ static Record *test_gears_result(ExecutionCtx *ctx, size_t i) {
 static int gears_error_replies;
 static const char *gears_last_error;
 static int gears_reply_error(RedisModuleCtx *ctx, const char *error) {
+    (void)ctx;
     gears_error_replies++;
     gears_last_error = error;
     return REDISMODULE_OK;
 }
-static void gears_log(RedisModuleCtx *ctx, const char *level, const char *fmt, ...) {}
+static void gears_log(RedisModuleCtx *ctx,
+                      const char *level,
+                      const char *fmt,
+                      ...) { // NOSONAR: RedisModule_Log callback requires a variadic signature.
+    // Logging is intentionally ignored; assertions inspect the error reply.
+    (void)ctx;
+    (void)level;
+    (void)fmt;
+}
 
 static void assert_gears_results_rejected(Record **records, size_t len) {
     TestGearsResults results = { records, len };
