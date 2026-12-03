@@ -64,6 +64,10 @@ MRRecordType *GetListRecordType() {
     return ListRecordType;
 }
 
+MRRecordType *GetStringRecordType() {
+    return StringRecordType;
+}
+
 MRRecordType *GetSeriesRecordType() {
     return SeriesRecordType;
 }
