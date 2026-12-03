@@ -6,6 +6,7 @@
  * (RSALv2); or (b) the Server Side Public License v1 (SSPLv1); or (c) the
  * GNU Affero General Public License v3 (AGPLv3).
  */
+#define _DARWIN_C_SOURCE
 #define REDISMODULE_MAIN
 #define REDISMODULE_SDK_RLEC 1
 
