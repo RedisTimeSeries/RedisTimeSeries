@@ -35,7 +35,7 @@ runs:
       id: set-git-info
       run: |
         if [[ "${{github.event_name}}" != "pull_request" ]]; then
-          REF="${{ github.ref }}"
+          REF="$GITHUB_REF"
           TAG_PATTERN="^refs/tags/(.*)$"
           if [[ $REF =~ $TAG_PATTERN ]]; then
             TAG=${BASH_REMATCH[1]}
@@ -43,7 +43,7 @@ runs:
         fi
 
         if [[ -z $TAG ]]; then
-          BRANCH=${{ github.head_ref || github.ref_name }}
+          BRANCH=${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}
         fi
         echo "TAG=${TAG}" >> $GITHUB_OUTPUT
         echo "BRANCH=${BRANCH}" >> $GITHUB_OUTPUT
@@ -51,10 +51,12 @@ runs:
     - name: Set the tagged flag
       shell: bash
       id: set-tagged
+      env:
+        INPUT_GITHUB_REF: ${{ inputs.github-ref }}
       run: |
         # If this is a version tag, then set to false, meaning this
         # is not a production build.
-        export REF="${{ inputs.github-ref }}"
+        export REF="$INPUT_GITHUB_REF"
         export PATTERN="refs/tags/v[0-9]+.*"
         if [[ $REF =~ $PATTERN ]]; then
           echo "This is a tagged build"
@@ -66,8 +68,10 @@ runs:
     - name: Set redis ref
       shell: bash
       id: set-redis-ref
+      env:
+        INPUT_REDIS_REF: ${{ inputs.redis-ref || '6.2' }}
       run: |
-        export REDIS_REF="${{ inputs.redis-ref || '6.2'}}"
+        export REDIS_REF="$INPUT_REDIS_REF"
         echo "REDIS_REF=${REDIS_REF}" >> $GITHUB_OUTPUT
 
         echo "REDIS_REF=${REDIS_REF}"
