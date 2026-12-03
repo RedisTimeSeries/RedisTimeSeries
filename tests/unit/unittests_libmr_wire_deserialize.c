@@ -33,6 +33,7 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <dlfcn.h>
 
 /* ---------------------------------------------------------------- module API stubs ----------- */
 
@@ -65,10 +66,46 @@ static void wire_stub_FreeString(RedisModuleCtx *ctx, RedisModuleString *str) {
     wire_live_strings--;
 }
 
-static void wire_stub_Log(RedisModuleCtx *ctx, const char *level, const char *fmt, ...) { // NOSONAR: matches RedisModule_Log's variadic API.
+static void wire_stub_Log(RedisModuleCtx *ctx,
+                          const char *level,
+                          const char *fmt,
+                          ...) { // NOSONAR: matches RedisModule_Log's variadic API.
     (void)ctx;
     (void)level;
     (void)fmt; // no-op; the rejection path logs a warning
+}
+
+typedef struct WireModuleApi
+{
+    RedisModuleString *(**createString)(RedisModuleCtx *, const char *, size_t);
+    void (**freeString)(RedisModuleCtx *, RedisModuleString *);
+    void (**log)(RedisModuleCtx *, const char *, const char *, ...);
+} WireModuleApi;
+
+static WireModuleApi wire_module_api;
+
+/* On ELF, executable symbols interpose the copies in the linked module. macOS uses two-level
+ * symbol lookup, so the module's RedisModule_* pointers must be set directly for unit tests. */
+static void wire_bind_module_api(void) {
+    if (wire_module_api.createString) {
+        return;
+    }
+
+    Dl_info module_info;
+    if (!dladdr((void *)SeriesRecord_Deserialize, &module_info)) {
+        abort();
+    }
+    void *module = dlopen(module_info.dli_fname, RTLD_NOW);
+    if (!module) {
+        abort();
+    }
+
+    wire_module_api.createString = dlsym(module, "RedisModule_CreateString");
+    wire_module_api.freeString = dlsym(module, "RedisModule_FreeString");
+    wire_module_api.log = dlsym(module, "RedisModule_Log");
+    if (!wire_module_api.createString || !wire_module_api.freeString || !wire_module_api.log) {
+        abort();
+    }
 }
 
 typedef struct WireStubs
@@ -76,13 +113,23 @@ typedef struct WireStubs
     RedisModuleString *(*createString)(RedisModuleCtx *, const char *, size_t);
     void (*freeString)(RedisModuleCtx *, RedisModuleString *);
     void (*log)(RedisModuleCtx *, const char *, const char *, ...);
+    RedisModuleString *(*moduleCreateString)(RedisModuleCtx *, const char *, size_t);
+    void (*moduleFreeString)(RedisModuleCtx *, RedisModuleString *);
+    void (*moduleLog)(RedisModuleCtx *, const char *, const char *, ...);
 } WireStubs;
 
 static WireStubs wire_install_stubs(void) {
-    WireStubs saved = { RedisModule_CreateString, RedisModule_FreeString, RedisModule_Log };
+    wire_bind_module_api();
+    WireStubs saved = {
+        RedisModule_CreateString,      RedisModule_FreeString,      RedisModule_Log,
+        *wire_module_api.createString, *wire_module_api.freeString, *wire_module_api.log
+    };
     RedisModule_CreateString = wire_stub_CreateString;
     RedisModule_FreeString = wire_stub_FreeString;
     RedisModule_Log = wire_stub_Log;
+    *wire_module_api.createString = wire_stub_CreateString;
+    *wire_module_api.freeString = wire_stub_FreeString;
+    *wire_module_api.log = wire_stub_Log;
     wire_live_strings = 0;
     return saved;
 }
@@ -91,6 +138,9 @@ static void wire_restore_stubs(WireStubs saved) {
     RedisModule_CreateString = saved.createString;
     RedisModule_FreeString = saved.freeString;
     RedisModule_Log = saved.log;
+    *wire_module_api.createString = saved.moduleCreateString;
+    *wire_module_api.freeString = saved.moduleFreeString;
+    *wire_module_api.log = saved.moduleLog;
 }
 
 /* ---------------------------------------------------------------- wire buffer helpers -------- */
