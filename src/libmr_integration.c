@@ -1911,17 +1911,15 @@ static void *SeriesRecord_Reject(SeriesRecord *series) {
     }
     series->labelsCount = 0;
 
-    if (series->chunks) {
-        if (series->funcs) {
-            for (size_t i = 0; i < series->chunkCount; i++) {
-                if (series->chunks[i]) {
-                    series->funcs->FreeChunk(series->chunks[i]);
-                }
+    if (series->chunks && series->funcs) {
+        for (size_t i = 0; i < series->chunkCount; i++) {
+            if (series->chunks[i]) {
+                series->funcs->FreeChunk(series->chunks[i]);
             }
         }
-        free(series->chunks);
-        series->chunks = NULL;
     }
+    free(series->chunks);
+    series->chunks = NULL;
     series->chunkCount = 0;
 
     if (!series->keyName) {
