@@ -431,7 +431,7 @@ $(UNITTESTS_RUNNER)	: $(TARGET)
 
 unit_tests: $(UNITTESTS_RUNNER)
 	@echo Running unit tests...
-	$(SHOW)$<
+	$(SHOW)$(MAKE) -C $(ROOT)/tests/unit run
 
 #----------------------------------------------------------------------------------------------
 

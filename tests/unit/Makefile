@@ -57,7 +57,7 @@ CC_FLAGS += -fblocks
 LD_LIBS += -lBlocksRuntime
 endif
 
--include $(CC_DEPS)
+-include $(CC_DEPS) $(BINDIR)/unittests_libmr_completion.d
 
 $(BINDIR)/%.o: $(SRCDIR)/%.c
 	@echo Compiling $<...
@@ -72,12 +72,18 @@ ifeq ($(ALL),1)
 	$(SHOW)rm -rf $(BINDIR) $(TARGET)
 else
 	-$(SHOW)find $(BINDIR) -name '*.[oadh]' -type f -delete
-	$(SHOW)rm -f $(TARGET)
+	$(SHOW)rm -f $(TARGET) $(COMPLETION_TARGET)
 endif
 
-run: $(TARGET)
+COMPLETION_TARGET=$(BINDIR)/completion_tests
+
+$(COMPLETION_TARGET): $(BINDIR)/unittests_libmr_completion.o
+	$(SHOW)$(CC) $(LD_SO_FLAGS) $(LD_FLAGS) -o $@ $< $(LD_LIBS)
+
+run: $(TARGET) $(COMPLETION_TARGET)
 	@echo Running unit tests ...
 	$(SHOW)$<
+	$(SHOW)$(COMPLETION_TARGET)
 
 #----------------------------------------------------------------------------------------------
 

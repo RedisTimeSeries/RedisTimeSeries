@@ -5,6 +5,7 @@
 #include "LibMR/src/cluster.h"
 #include "consts.h"
 #include "libmr_integration.h"
+#include "libmr_result_validation.h"
 #include "module.h"
 #include "query_language.h"
 #include "reply.h"
@@ -268,6 +269,10 @@ static void mrange_done_gears(ExecutionCtx *eCtx, RedisModuleCtx *ctx, MRangeDat
         goto __done;
     }
 
+    if (!validate_gears_results(eCtx, ctx, GetListRecordType(), GetSeriesRecordType())) {
+        goto __done;
+    }
+
     long long len = MR_ExecutionCtxGetResultsLen(eCtx);
 
     TS_ResultSet *resultset = NULL;
@@ -286,20 +291,9 @@ static void mrange_done_gears(ExecutionCtx *eCtx, RedisModuleCtx *ctx, MRangeDat
     Series **tempSeries = array_new(Record *, len); // calloc(len, sizeof(Series *));
     for (int i = 0; i < len; i++) {
         Record *raw_listRecord = MR_ExecutionCtxGetResult(eCtx, i);
-        if (raw_listRecord->recordType != GetListRecordType()) {
-            RedisModule_Log(ctx,
-                            REDISMODULE_LOGLEVEL_WARNING,
-                            "Unexpected record type: %s",
-                            raw_listRecord->recordType->type.type);
-            continue;
-        }
-
         size_t list_len = ListRecord_GetLen((ListRecord *)raw_listRecord);
         for (size_t j = 0; j < list_len; j++) {
             Record *raw_record = ListRecord_GetRecord((ListRecord *)raw_listRecord, j);
-            if (raw_record->recordType != GetSeriesRecordType()) {
-                continue;
-            }
             Series *s = SeriesRecord_IntoSeries((SeriesRecord *)raw_record);
             tempSeries = array_append(tempSeries, s);
 
@@ -422,17 +416,13 @@ static void mget_done_gears(ExecutionCtx *eCtx, RedisModuleCtx *ctx, RedisModule
 
     const bool resp3 = _ReplyMap(ctx);
     MRRecordType *expectedType = resp3 ? GetMapRecordType() : GetListRecordType();
+    if (!validate_gears_results(eCtx, ctx, expectedType, GetListRecordType()))
+        return;
+
     size_t len = MR_ExecutionCtxGetResultsLen(eCtx);
     size_t total_len = 0;
     for (int i = 0; i < len; i++) {
         Record *raw_listRecord = MR_ExecutionCtxGetResult(eCtx, i);
-        if (raw_listRecord->recordType != expectedType) {
-            RedisModule_Log(ctx,
-                            REDISMODULE_LOGLEVEL_WARNING,
-                            "Unexpected record type: %s",
-                            raw_listRecord->recordType->type.type);
-            continue;
-        }
         total_len += resp3 ? MapRecord_GetLen((MapRecord *)raw_listRecord)
                            : ListRecord_GetLen((ListRecord *)raw_listRecord);
     }
@@ -442,13 +432,6 @@ static void mget_done_gears(ExecutionCtx *eCtx, RedisModuleCtx *ctx, RedisModule
 
     for (int i = 0; i < len; i++) {
         Record *raw_listRecord = MR_ExecutionCtxGetResult(eCtx, i);
-        if (raw_listRecord->recordType != expectedType) {
-            RedisModule_Log(ctx,
-                            REDISMODULE_LOGLEVEL_WARNING,
-                            "Unexpected record type: %s",
-                            raw_listRecord->recordType->type.type);
-            continue;
-        }
 
         size_t list_len = resp3 ? MapRecord_GetLen((MapRecord *)raw_listRecord)
                                 : ListRecord_GetLen((ListRecord *)raw_listRecord);
@@ -506,30 +489,20 @@ static void queryindex_done_gears(ExecutionCtx *eCtx,
     if (unlikely(check_and_reply_on_error(eCtx, ctx)))
         return;
 
+    if (!validate_gears_results(eCtx, ctx, GetListRecordType(), GetStringRecordType())) {
+        return;
+    }
+
     size_t len = MR_ExecutionCtxGetResultsLen(eCtx);
     size_t total_len = 0;
     for (int i = 0; i < len; i++) {
         Record *raw_listRecord = MR_ExecutionCtxGetResult(eCtx, i);
-        if (raw_listRecord->recordType != GetListRecordType()) {
-            RedisModule_Log(ctx,
-                            REDISMODULE_LOGLEVEL_WARNING,
-                            "Unexpected record type: %s",
-                            raw_listRecord->recordType->type.type);
-            continue;
-        }
         total_len += ListRecord_GetLen((ListRecord *)raw_listRecord);
     }
     RedisModule_ReplyWithSet(ctx, total_len);
 
     for (int i = 0; i < len; i++) {
         Record *raw_listRecord = MR_ExecutionCtxGetResult(eCtx, i);
-        if (raw_listRecord->recordType != GetListRecordType()) {
-            RedisModule_Log(ctx,
-                            REDISMODULE_LOGLEVEL_WARNING,
-                            "Unexpected record type: %s",
-                            raw_listRecord->recordType->type.type);
-            continue;
-        }
 
         size_t list_len = ListRecord_GetLen((ListRecord *)raw_listRecord);
         for (size_t j = 0; j < list_len; j++) {
@@ -768,17 +741,14 @@ static void querylabels_done_gears(ExecutionCtx *eCtx, RedisModuleCtx *ctx) {
         return;
     }
 
+    if (!validate_gears_results(eCtx, ctx, GetListRecordType(), GetStringRecordType())) {
+        return;
+    }
+
     RedisModuleDict *agg = RedisModule_CreateDict(NULL);
     size_t len = MR_ExecutionCtxGetResultsLen(eCtx);
     for (size_t i = 0; i < len; i++) {
         Record *raw_listRecord = MR_ExecutionCtxGetResult(eCtx, i);
-        if (raw_listRecord->recordType != GetListRecordType()) {
-            RedisModule_Log(ctx,
-                            REDISMODULE_LOGLEVEL_WARNING,
-                            "Unexpected record type: %s",
-                            raw_listRecord->recordType->type.type);
-            continue;
-        }
         size_t list_len = ListRecord_GetLen((ListRecord *)raw_listRecord);
         for (size_t j = 0; j < list_len; j++) {
             StringRecord *sr =
