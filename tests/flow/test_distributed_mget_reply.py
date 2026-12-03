@@ -1,42 +1,6 @@
 """MOD-21471: merge distributed MGET replies in the client's RESP version."""
-import os
-from contextlib import contextmanager
-
-import redis
-from includes import Env, RLEC_CLUSTER
+from distributed_query_utils import distributed_cluster, shard_connection
 from utils import slot_table
-
-
-def _cluster(protocol, transport):
-    # These focused cases create disposable OSS shards, not an Enterprise endpoint.
-    if RLEC_CLUSTER:
-        Env().skip()
-    env = Env(env='oss-cluster', shardsCount=3, protocol=protocol,
-              useSlaves=False, useAof=False,
-              redisConfigFileContent=f'ts-libmr-protocol {transport}\n',
-              clusterBusPortProtectedMode=os.getenv('CLUSTER_BUS_PROTECTED_MODE', 'no') or None)
-    assert env.isCluster() and env.shardsCount == 3
-    for shard in range(1, 4):
-        with _connection(env, shard, protocol) as connection:
-            config = connection.execute_command('CONFIG', 'GET', 'ts-libmr-protocol')
-            actual = config[1] if protocol == 2 else config[b'ts-libmr-protocol']
-            assert actual.lower() == transport.encode()
-    return env
-
-
-@contextmanager
-def _connection(env, shard, protocol):
-    original = env.getConnection(shard)
-    options = dict(original.connection_pool.connection_kwargs, protocol=protocol,
-                   decode_responses=False)
-    pool = redis.ConnectionPool(connection_class=original.connection_pool.connection_class,
-                                **options)
-    original.close()
-    try:
-        with redis.Redis(connection_pool=pool) as connection:
-            yield connection
-    finally:
-        pool.disconnect()
 
 
 def _rows(reply, protocol):
@@ -49,7 +13,7 @@ def _rows(reply, protocol):
 
 
 def _check_mget(protocol, transport):
-    env = _cluster(protocol, transport)
+    env = distributed_cluster(protocol, transport)
     keys = [f'sensor:{{{slot_table[slot]}}}'.encode() for slot in (0, 8192, 16383)]
     empty = f'empty:{{{slot_table[16383]}}}'.encode()
     source = f'source:{{{slot_table[16383]}}}'.encode()
@@ -65,7 +29,7 @@ def _check_mget(protocol, transport):
         for timestamp, value in ((1, 2), (2, 4), (11, 8), (12, 12)):
             client.execute_command('TS.ADD', source, timestamp, value)
     for shard in range(1, 4):
-        with _connection(env, shard, protocol) as coordinator:
+        with shard_connection(env, shard, protocol) as coordinator:
             for label_args in ([], ['WITHLABELS'], ['SELECTED_LABELS', 'sensor', 'missing']):
                 result = _rows(coordinator.execute_command(
                     'TS.MGET', *label_args, 'FILTER', 'metric=temp'), protocol)

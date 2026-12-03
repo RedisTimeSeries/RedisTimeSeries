@@ -674,6 +674,20 @@ _cleanup:
 #define should_finalize_last_bucket(pred, series)                                                  \
     ((pred)->latest && (series)->srcKey && (pred)->endTimestamp > (series)->lastTimestamp)
 
+// Reject the complete query before producing any shard results. The caller
+// holds the context lock and remains responsible for its resources and user.
+static bool CheckShardSeriesPermissions(ExecutionCtx *rctx, RedisModuleDict *result) {
+    if (CheckDictSeriesPermissions(
+            rts_staticCtx, result, GetSeriesFlags_CheckForAcls | GetSeriesFlags_SilentOperation) !=
+        GetSeriesResult_PermissionError) {
+        return true;
+    }
+    const char *error = "NOPERM TSDB: current user doesn't have read permission to one or more "
+                        "keys that match the specified filter";
+    MR_ExecutionCtxSetError(rctx, error, strlen(error));
+    return false;
+}
+
 Record *ShardSeriesMapper(ExecutionCtx *rctx, void *arg) {
     QueryPredicates_Arg *predicates = arg;
 
@@ -685,9 +699,15 @@ Record *ShardSeriesMapper(ExecutionCtx *rctx, void *arg) {
     RedisModule_ThreadSafeContextLock(rts_staticCtx);
     ApplyCtxUser(rts_staticCtx, predicates->userName);
 
-    // The permission error is ignored.
     RedisModuleDict *result = QueryIndex(
         rts_staticCtx, predicates->predicates->list, predicates->predicates->count, NULL);
+
+    if (!CheckShardSeriesPermissions(rctx, result)) {
+        RedisModule_FreeDict(rts_staticCtx, result);
+        ReleaseCtxUser(rts_staticCtx);
+        RedisModule_ThreadSafeContextUnlock(rts_staticCtx);
+        return NULL;
+    }
 
     RedisModuleDictIter *iter = RedisModule_DictIteratorStartC(result, "^", NULL, 0);
     char *currentKey;
@@ -695,7 +715,8 @@ Record *ShardSeriesMapper(ExecutionCtx *rctx, void *arg) {
 
     Series *series;
     Record *series_list = ListRecord_Create(0);
-    const GetSeriesFlags flags = GetSeriesFlags_SilentOperation | GetSeriesFlags_CheckForAcls;
+    // Permissions were checked above while holding the same context lock.
+    const GetSeriesFlags flags = GetSeriesFlags_SilentOperation;
 
     while ((currentKey = RedisModule_DictNextC(iter, &currentKeyLen, NULL)) != NULL) {
         RedisModuleKey *key;
@@ -745,9 +766,16 @@ Record *ShardMgetMapper(ExecutionCtx *rctx, void *arg) {
     RedisModule_ThreadSafeContextLock(rts_staticCtx);
     ApplyCtxUser(rts_staticCtx, predicates->userName);
 
-    // The permission error is ignored.
     RedisModuleDict *result = QueryIndex(
         rts_staticCtx, predicates->predicates->list, predicates->predicates->count, NULL);
+
+    if (!CheckShardSeriesPermissions(rctx, result)) {
+        RedisModule_FreeDict(rts_staticCtx, result);
+        free(limitLabelsStr);
+        ReleaseCtxUser(rts_staticCtx);
+        RedisModule_ThreadSafeContextUnlock(rts_staticCtx);
+        return NULL;
+    }
 
     RedisModuleDictIter *iter = RedisModule_DictIteratorStartC(result, "^", NULL, 0);
     char *currentKey;
@@ -761,7 +789,8 @@ Record *ShardMgetMapper(ExecutionCtx *rctx, void *arg) {
         series_listOrMap = ListRecord_Create(0);
     }
 
-    const GetSeriesFlags flags = GetSeriesFlags_SilentOperation | GetSeriesFlags_CheckForAcls;
+    // Permissions were checked above while holding the same context lock.
+    const GetSeriesFlags flags = GetSeriesFlags_SilentOperation;
 
     while ((currentKey = RedisModule_DictNextC(iter, &currentKeyLen, NULL)) != NULL) {
         RedisModuleKey *key;
