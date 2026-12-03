@@ -90,11 +90,12 @@ def test_asm_with_data_and_queries_during_migrations():
     if env.env != "oss-cluster":
         env.skip()
 
-    # macos-15-intel is the slowest hosted runner and can't reliably serve the
-    # multi-shard query within LibMR's 5s max-idle during migration churn, so it
-    # occasionally trips the max-idle timeout instead of the expected slot-ranges
-    # error (MOD-14615 residual; not a product bug -- other macOS/Linux runners pass).
-    if RUNNER_LABEL == "macos-15-intel":
+    # The Intel macOS runners (macos-15-intel, macos-26-intel) are the slowest hosted
+    # runners and can't reliably serve the multi-shard query within LibMR's 5s max-idle
+    # during migration churn, so they occasionally trip the max-idle timeout instead of
+    # the expected slot-ranges error. On macos-26-intel the same query took 1-5.5s even
+    # right after a timeout (MOD-19468). Not a product bug -- ARM macOS and Linux pass.
+    if RUNNER_LABEL.startswith("macos") and RUNNER_LABEL.endswith("-intel"):
         env.skip()
 
     number_of_keys = 1000 if not (VALGRIND or SANITIZER or env.useTLS) else 100
