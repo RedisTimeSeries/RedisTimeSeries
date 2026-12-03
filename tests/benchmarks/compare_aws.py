@@ -77,6 +77,9 @@ def configure_affinity(output, inventory, key):
         if host == 'client':
             # Resolve in the SSH user's PATH before sudo changes it.
             command += ' "$(command -v redis-benchmark)" "$(command -v memtier_benchmark)"'
+        if host == 'client':
+            sampler = Path(__file__).with_name('mrange_client.py').read_text()
+            remote_commands(inventory, key, ['printf %s ' + shlex.quote(sampler) + ' > /tmp/mrange_client.py'], 'client_public_ip')
         result, = remote_commands(inventory, key, [command], host + '_public_ip')
         settings[host] = json.loads(result)
         (output / 'affinity.json').write_text(json.dumps(settings, indent=2) + '\n')
@@ -118,6 +121,7 @@ def run_one(spec, module, directory, datasets, inventory, key, remote_config):
     env = dict(os.environ, BENCHMARK_REPETITIONS='1', BENCHMARK_RUNNER_GROUP_M_ID='1',
                BENCHMARK_RUNNER_GROUP_TOTAL='1', PUSH_RTS='0', PUSH_S3='',
                PROFILE='0', SKIP_DB_SETUP='0', SKIP_REDIS_SPIN='0',
+               MRANGE_INVENTORY=json.dumps(inventory), MRANGE_KEY=str(key),
                BENCHMARK_CLIENT_CPUS=inventory['client_cpulist'])
     cli = f"redis-cli -p {int(inventory['port'])}"
     try:
@@ -232,6 +236,29 @@ def run_remote_runner():
     from redisbench_admin.run import common
     from redisbench_admin.cli import main as runner_main
 
+    from concurrent.futures import ThreadPoolExecutor
+    from redisbench_admin.run_remote import remote_client
+    original_exec = remote_client.execute_remote_commands
+    def instrument(ip, user, keyfile, commands, *args, **kwargs):
+        if not any('TS.MRANGE' in c and 'redis-benchmark' in c for c in commands):
+            return original_exec(ip, user, keyfile, commands, *args, **kwargs)
+        inv = json.loads(os.environ['MRANGE_INVENTORY'])
+        script = Path(__file__).with_name('mrange_snapshot.py').read_text()
+        def sample(role):
+            command = 'sudo -n python3 -c ' + shlex.quote(script) + ' ' + shlex.join([role, str(inv['port']), inv[role+'_cpulist']])
+            data, = remote_commands(inv, keyfile, [command], role+'_public_ip')
+            return json.loads(data)
+        def both():
+            with ThreadPoolExecutor(2) as pool:
+                return dict(zip(('server','client'), pool.map(sample, ('server','client'))))
+        before = both()
+        measured = [c.replace('redis-benchmark ', 'python3 /tmp/mrange_client.py redis-benchmark ', 1) for c in commands]
+        result = original_exec(ip, user, keyfile, measured, *args, **kwargs)
+        after = both()
+        waits, = remote_commands(inv, keyfile, ['cat /tmp/mrange-client-wait.json'], 'client_public_ip')
+        Path('probe.txt').write_text(json.dumps(dict(before=before, after=after, client_threads=json.loads(waits))))
+        return result
+    remote_client.execute_remote_commands = instrument
     original = common.prepare_tsbs_benchmark_command
     def pinned_command(*args, **kwargs):
         command, _ = original(*args, **kwargs)

@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2]
+        shard: [0]
     steps:
       - uses: actions/checkout@v5
         with:
@@ -50,8 +50,8 @@ jobs:
           assert hashlib.sha256(binary).hexdigest() == plan['modules']['master']
           plan['modules']['baseline'] = plan['modules']['master']
           plan['revisions']['baseline'] = plan['revisions']['master']
-          workloads = ['scaling-ts_mget_100K-series-tsbs-devops.yml', 'tsbs-scale100-double-groupby-all.yml', 'ts_mrange_tsbs_alike_cpu-max-all-1.yml']
-          plan['shards'] = [workloads[n:] + workloads[:n] for n in range(3)]
+          workloads = ['ts_mrange_tsbs_alike_cpu-max-all-1.yml']
+          plan['shards'] = [workloads]
           planfile.write_text(json.dumps(plan))
           PYTHON
 
