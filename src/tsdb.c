@@ -303,7 +303,9 @@ void IndexMetricFromName(RedisModuleCtx *ctx, RedisModuleString *keyname) {
 
     if (unlikely(IsKeyIndexed(_keyname))) {
         // when loading from rdb file the key shouldn't exist.
-        RedisModule_Log(ctx, "warning", "Trying to load rdb a key which is already in index");
+        RedisModule_Log(ctx,
+                        REDISMODULE_LOGLEVEL_WARNING,
+                        "Trying to load rdb a key which is already in index");
         RemoveIndexedMetric(_keyname); // for safety
     }
 
@@ -399,13 +401,14 @@ cleanup:
 }
 
 void *CopySeries(RedisModuleString *fromkey, RedisModuleString *tokey, const void *value) {
-    Series *src = (Series *)value;
+    const Series *src = value;
     Series *dst = (Series *)calloc(1, sizeof(Series));
     memcpy(dst, src, sizeof(Series));
     RedisModule_RetainString(NULL, tokey);
     dst->keyName = tokey;
 
-    // Copy labels
+    // A zero-length label allocation can still be owned by the source.
+    dst->labels = NULL;
     if (src->labelsCount > 0) {
         dst->labels = calloc(src->labelsCount, sizeof(Label));
         for (size_t i = 0; i < dst->labelsCount; i++) {
@@ -600,7 +603,8 @@ static bool RuleSeriesUpsertSample(RedisModuleCtx *ctx,
                   &destSeries,
                   REDISMODULE_READ | REDISMODULE_WRITE,
                   GetSeriesFlags_CheckForAcls) != GetSeriesResult_Success) {
-        RedisModule_Log(ctx, "verbose", "%s", "Failed to retrieve downsample series");
+        RedisModule_Log(
+            ctx, REDISMODULE_LOGLEVEL_VERBOSE, "%s", "Failed to retrieve downsample series");
         return false;
     }
 
@@ -629,7 +633,7 @@ static void upsertCompaction(Series *series, UpsertCtx *uCtx) {
     const timestamp_t seriesLastTimestamp = series->lastTimestamp;
     while (rule != NULL) {
         const timestamp_t ruleTimebucket = rule->bucketDuration;
-        const timestamp_t curAggWindowStart =
+        const int64_t curAggWindowStart =
             CalcBucketStart(seriesLastTimestamp, ruleTimebucket, rule->timestampAlignment);
         const timestamp_t curAggWindowStartNormalized = BucketStartNormalize(curAggWindowStart);
         if (upsertTimestamp >= curAggWindowStartNormalized) {
@@ -641,12 +645,14 @@ static void upsertCompaction(Series *series, UpsertCtx *uCtx) {
                                            NULL,
                                            NULL);
             if (rv == TSDB_ERROR) {
-                RedisModule_Log(
-                    rts_staticCtx, "verbose", "%s", "Failed to calculate range for downsample");
+                RedisModule_Log(rts_staticCtx,
+                                REDISMODULE_LOGLEVEL_VERBOSE,
+                                "%s",
+                                "Failed to calculate range for downsample");
                 continue;
             }
         } else {
-            const timestamp_t start =
+            const int64_t start =
                 CalcBucketStart(upsertTimestamp, ruleTimebucket, rule->timestampAlignment);
             const timestamp_t startNormalized = BucketStartNormalize(start);
             // ensure last include/exclude
@@ -654,8 +660,10 @@ static void upsertCompaction(Series *series, UpsertCtx *uCtx) {
             const int rv = SeriesCalcRange(
                 series, startNormalized, start + ruleTimebucket - 1, rule, &val, NULL);
             if (rv == TSDB_ERROR) {
-                RedisModule_Log(
-                    rts_staticCtx, "verbose", "%s", "Failed to calculate range for downsample");
+                RedisModule_Log(rts_staticCtx,
+                                REDISMODULE_LOGLEVEL_VERBOSE,
+                                "%s",
+                                "Failed to calculate range for downsample");
                 continue;
             }
 
@@ -707,8 +715,9 @@ int SeriesUpsertSample(Series *series,
         chunkFirstTS = funcs->GetFirstTimestamp(chunk);
     }
 
-    // Split chunks
-    if (funcs->GetChunkSize(chunk, false) > series->chunkSizeBytes * SPLIT_FACTOR) {
+    if (funcs->GetNumOfSample(chunk) > 1 &&
+        funcs->GetChunkSize(chunk, false) > series->chunkSizeBytes * SPLIT_FACTOR) {
+        // Split chunks
         Chunk_t *newChunk = funcs->SplitChunk(chunk);
         if (newChunk == NULL) {
             return REDISMODULE_ERR;
@@ -782,7 +791,8 @@ static int ContinuousDeletion(RedisModuleCtx *ctx,
                   &destSeries,
                   REDISMODULE_READ | REDISMODULE_WRITE,
                   GetSeriesFlags_CheckForAcls) != GetSeriesResult_Success) {
-        RedisModule_Log(ctx, "verbose", "%s", "Failed to retrieve downsample series");
+        RedisModule_Log(
+            ctx, REDISMODULE_LOGLEVEL_VERBOSE, "%s", "Failed to retrieve downsample series");
         return TSDB_ERROR;
     }
 
@@ -805,7 +815,8 @@ static bool delete_sample_before(RedisModuleCtx *ctx,
                   &series,
                   REDISMODULE_READ | REDISMODULE_WRITE,
                   GetSeriesFlags_CheckForAcls) != GetSeriesResult_Success) {
-        RedisModule_Log(ctx, "verbose", "%s", "Failed to retrieve downsample series");
+        RedisModule_Log(
+            ctx, REDISMODULE_LOGLEVEL_VERBOSE, "%s", "Failed to retrieve downsample series");
         return false;
     }
 
@@ -843,7 +854,7 @@ static void CompactionDelRange(Series *series,
 
     while (rule) {
         const timestamp_t ruleTimebucket = rule->bucketDuration;
-        const timestamp_t curAggWindowStart =
+        const int64_t curAggWindowStart =
             CalcBucketStart(last_ts_before_deletion, ruleTimebucket, rule->timestampAlignment);
         const timestamp_t curAggWindowStartNormalized = BucketStartNormalize(curAggWindowStart);
         bool latest_timebucket_deleted = false;
@@ -857,8 +868,10 @@ static void CompactionDelRange(Series *series,
                                            NULL,
                                            &is_empty);
             if (rv == TSDB_ERROR) {
-                RedisModule_Log(
-                    rts_staticCtx, "verbose", "%s", "Failed to calculate range for downsample");
+                RedisModule_Log(rts_staticCtx,
+                                REDISMODULE_LOGLEVEL_VERBOSE,
+                                "%s",
+                                "Failed to calculate range for downsample");
                 continue;
             }
 
@@ -866,11 +879,11 @@ static void CompactionDelRange(Series *series,
                 latest_timebucket_deleted = true;
             }
         } else {
-            const timestamp_t startTSWindowStart =
+            const int64_t startTSWindowStart =
                 CalcBucketStart(start_ts, ruleTimebucket, rule->timestampAlignment);
             const timestamp_t startTSWindowStartNormalized =
                 BucketStartNormalize(startTSWindowStart);
-            const timestamp_t endTSWindowStart =
+            const int64_t endTSWindowStart =
                 CalcBucketStart(end_ts, ruleTimebucket, rule->timestampAlignment);
             const timestamp_t endTSWindowStartNormalized = BucketStartNormalize(endTSWindowStart);
             timestamp_t continuous_deletion_start;
@@ -887,8 +900,10 @@ static void CompactionDelRange(Series *series,
                                  &val,
                                  &is_empty);
             if (unlikely(rv == TSDB_ERROR)) {
-                RedisModule_Log(
-                    rts_staticCtx, "verbose", "%s", "Failed to calculate range for downsample");
+                RedisModule_Log(rts_staticCtx,
+                                REDISMODULE_LOGLEVEL_VERBOSE,
+                                "%s",
+                                "Failed to calculate range for downsample");
                 continue;
             }
 
@@ -911,8 +926,10 @@ static void CompactionDelRange(Series *series,
                 const int rv = SeriesCalcRange(
                     series, curAggWindowStartNormalized, UINT64_MAX, rule, NULL, &is_empty);
                 if (rv == TSDB_ERROR) {
-                    RedisModule_Log(
-                        rts_staticCtx, "verbose", "%s", "Failed to calculate range for downsample");
+                    RedisModule_Log(rts_staticCtx,
+                                    REDISMODULE_LOGLEVEL_VERBOSE,
+                                    "%s",
+                                    "Failed to calculate range for downsample");
                     continue;
                 }
 
@@ -931,8 +948,10 @@ static void CompactionDelRange(Series *series,
                                      &val,
                                      &is_empty);
                 if (unlikely(rv == TSDB_ERROR)) {
-                    RedisModule_Log(
-                        rts_staticCtx, "verbose", "%s", "Failed to calculate range for downsample");
+                    RedisModule_Log(rts_staticCtx,
+                                    REDISMODULE_LOGLEVEL_VERBOSE,
+                                    "%s",
+                                    "Failed to calculate range for downsample");
                     continue;
                 }
 
@@ -972,7 +991,7 @@ static void CompactionDelRange(Series *series,
                 last_ts = 0;
             }
 
-            const timestamp_t wind_start =
+            const int64_t wind_start =
                 CalcBucketStart(last_ts, ruleTimebucket, rule->timestampAlignment);
             const timestamp_t wind_start_normalized = BucketStartNormalize(wind_start);
 
@@ -1112,6 +1131,10 @@ void SeriesCreateRulesFromGlobalConfig(RedisModuleCtx *ctx,
                                        Label *labels,
                                        size_t labelsCount) {
     const size_t compactedRuleLabelCount = labelsCount + 2;
+    if (compactedRuleLabelCount > TS_MAX_LABELS_COUNT) {
+        RM_LOG_WARNING(ctx, "Cannot create compacted keys, too many labels");
+        return;
+    }
 
     for (int i = 0; i < TSGlobalConfig.compactionRulesCount; i++) {
         SimpleCompactionRule *rule = TSGlobalConfig.compactionRules + i;

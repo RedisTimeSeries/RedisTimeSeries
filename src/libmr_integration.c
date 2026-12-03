@@ -99,22 +99,6 @@ static void *QueryPredicates_Duplicate(void *arg) {
     return arg;
 }
 
-static char *QueryPredicates_ToString(void *arg) {
-    QueryPredicates_Arg *predicate_list = arg;
-    char out[250];
-    int index = 0;
-    index += sprintf(out, "QueryPredicates: len: %lu; ", predicate_list->predicates->count);
-    for (int i = 0; i < predicate_list->predicates->count; i++) {
-        QueryPredicate *predicate = predicate_list->predicates->list + i;
-        size_t len;
-        index += sprintf(out + index,
-                         "'%s=%s' ",
-                         RedisModule_StringPtrLen(predicate->key, &len),
-                         RedisModule_StringPtrLen(predicate->valuesList[0], &len));
-    }
-    return strdup(out);
-}
-
 static Record *DoubleRecord_Create(double val);
 static void DoubleRecord_Free(void *base);
 static void DoubleRecord_Add(Record *base, Record *element);
@@ -398,13 +382,6 @@ static void *QueryLabelsArg_Duplicate(void *arg) {
     QueryLabelsArg *a = (QueryLabelsArg *)arg;
     __atomic_add_fetch(&a->refCount, 1, __ATOMIC_RELAXED);
     return arg;
-}
-
-static char *QueryLabelsArg_ToString(void *arg) {
-    QueryLabelsArg *a = arg;
-    char out[64];
-    snprintf(out, sizeof(out), "QueryLabelsArg: subtype=%d", (int)a->subtype);
-    return strdup(out);
 }
 
 static void QueryLabelsArg_Serialize(WriteSerializationCtx *sctx, void *arg, MRError **error) {
@@ -697,6 +674,20 @@ _cleanup:
 #define should_finalize_last_bucket(pred, series)                                                  \
     ((pred)->latest && (series)->srcKey && (pred)->endTimestamp > (series)->lastTimestamp)
 
+// Reject the complete query before producing any shard results. The caller
+// holds the context lock and remains responsible for its resources and user.
+static bool CheckShardSeriesPermissions(ExecutionCtx *rctx, RedisModuleDict *result) {
+    if (CheckDictSeriesPermissions(
+            rts_staticCtx, result, GetSeriesFlags_CheckForAcls | GetSeriesFlags_SilentOperation) !=
+        GetSeriesResult_PermissionError) {
+        return true;
+    }
+    const char *error = "NOPERM TSDB: current user doesn't have read permission to one or more "
+                        "keys that match the specified filter";
+    MR_ExecutionCtxSetError(rctx, error, strlen(error));
+    return false;
+}
+
 Record *ShardSeriesMapper(ExecutionCtx *rctx, void *arg) {
     QueryPredicates_Arg *predicates = arg;
 
@@ -708,9 +699,15 @@ Record *ShardSeriesMapper(ExecutionCtx *rctx, void *arg) {
     RedisModule_ThreadSafeContextLock(rts_staticCtx);
     ApplyCtxUser(rts_staticCtx, predicates->userName);
 
-    // The permission error is ignored.
     RedisModuleDict *result = QueryIndex(
         rts_staticCtx, predicates->predicates->list, predicates->predicates->count, NULL);
+
+    if (!CheckShardSeriesPermissions(rctx, result)) {
+        RedisModule_FreeDict(rts_staticCtx, result);
+        ReleaseCtxUser(rts_staticCtx);
+        RedisModule_ThreadSafeContextUnlock(rts_staticCtx);
+        return NULL;
+    }
 
     RedisModuleDictIter *iter = RedisModule_DictIteratorStartC(result, "^", NULL, 0);
     char *currentKey;
@@ -718,7 +715,8 @@ Record *ShardSeriesMapper(ExecutionCtx *rctx, void *arg) {
 
     Series *series;
     Record *series_list = ListRecord_Create(0);
-    const GetSeriesFlags flags = GetSeriesFlags_SilentOperation | GetSeriesFlags_CheckForAcls;
+    // Permissions were checked above while holding the same context lock.
+    const GetSeriesFlags flags = GetSeriesFlags_SilentOperation;
 
     while ((currentKey = RedisModule_DictNextC(iter, &currentKeyLen, NULL)) != NULL) {
         RedisModuleKey *key;
@@ -730,8 +728,9 @@ Record *ShardSeriesMapper(ExecutionCtx *rctx, void *arg) {
         RedisModule_FreeString(rts_staticCtx, keyName);
 
         if (status != GetSeriesResult_Success) {
-            RedisModule_Log(
-                rts_staticCtx, "warning", "couldn't open key or key is not a Timeseries.");
+            RedisModule_Log(rts_staticCtx,
+                            REDISMODULE_LOGLEVEL_WARNING,
+                            "couldn't open key or key is not a Timeseries.");
             continue;
         }
 
@@ -767,9 +766,16 @@ Record *ShardMgetMapper(ExecutionCtx *rctx, void *arg) {
     RedisModule_ThreadSafeContextLock(rts_staticCtx);
     ApplyCtxUser(rts_staticCtx, predicates->userName);
 
-    // The permission error is ignored.
     RedisModuleDict *result = QueryIndex(
         rts_staticCtx, predicates->predicates->list, predicates->predicates->count, NULL);
+
+    if (!CheckShardSeriesPermissions(rctx, result)) {
+        RedisModule_FreeDict(rts_staticCtx, result);
+        free(limitLabelsStr);
+        ReleaseCtxUser(rts_staticCtx);
+        RedisModule_ThreadSafeContextUnlock(rts_staticCtx);
+        return NULL;
+    }
 
     RedisModuleDictIter *iter = RedisModule_DictIteratorStartC(result, "^", NULL, 0);
     char *currentKey;
@@ -783,7 +789,8 @@ Record *ShardMgetMapper(ExecutionCtx *rctx, void *arg) {
         series_listOrMap = ListRecord_Create(0);
     }
 
-    const GetSeriesFlags flags = GetSeriesFlags_SilentOperation | GetSeriesFlags_CheckForAcls;
+    // Permissions were checked above while holding the same context lock.
+    const GetSeriesFlags flags = GetSeriesFlags_SilentOperation;
 
     while ((currentKey = RedisModule_DictNextC(iter, &currentKeyLen, NULL)) != NULL) {
         RedisModuleKey *key;
@@ -794,8 +801,9 @@ Record *ShardMgetMapper(ExecutionCtx *rctx, void *arg) {
         RedisModule_FreeString(rts_staticCtx, keyName);
 
         if (status != GetSeriesResult_Success) {
-            RedisModule_Log(
-                rts_staticCtx, "warning", "couldn't open key or key is not a Timeseries.");
+            RedisModule_Log(rts_staticCtx,
+                            REDISMODULE_LOGLEVEL_WARNING,
+                            "couldn't open key or key is not a Timeseries.");
             continue;
         }
 
@@ -928,8 +936,7 @@ static MRObjectType *MR_CreateType(char *type,
                                    ObjectFree free,
                                    ObjectDuplicate dup,
                                    ObjectSerialize serialize,
-                                   ObjectDeserialize deserialize,
-                                   ObjectToString tostring) {
+                                   ObjectDeserialize deserialize) {
     MRObjectType *ret = malloc(sizeof(*ret));
     *ret = (MRObjectType){
         .type = strdup(type),
@@ -937,7 +944,6 @@ static MRObjectType *MR_CreateType(char *type,
         .dup = dup,
         .serialize = serialize,
         .deserialize = deserialize,
-        .tostring = tostring,
     };
     return ret;
 }
@@ -947,7 +953,6 @@ static MRRecordType *MR_RecordTypeCreate(char *type,
                                          ObjectDuplicate dup,
                                          ObjectSerialize serialize,
                                          ObjectDeserialize deserialize,
-                                         ObjectToString tostring,
                                          SendAsRedisReply sendReply,
                                          HashTag hashTag) {
     MRRecordType *ret = malloc(sizeof *ret);
@@ -958,7 +963,6 @@ static MRRecordType *MR_RecordTypeCreate(char *type,
             .dup = dup,
             .serialize = serialize,
             .deserialize = deserialize,
-            .tostring = tostring,
         },
         .sendReply = sendReply,
         .hashTag = hashTag,
@@ -1371,7 +1375,7 @@ int LibMR_ResizeExecutionThreadPoolIfUnstarted(long long numThreads) {
 int register_mr(RedisModuleCtx *ctx, long long numThreads) {
     if (MR_Init(ctx, numThreads, TSGlobalConfig.password, TSGlobalConfig.topologyEvents) !=
         REDISMODULE_OK) {
-        RedisModule_Log(ctx, "warning", "Failed to init LibMR. aborting...");
+        RedisModule_Log(ctx, REDISMODULE_LOGLEVEL_WARNING, "Failed to init LibMR. aborting...");
         return REDISMODULE_ERR;
     }
 
@@ -1381,8 +1385,7 @@ int register_mr(RedisModuleCtx *ctx, long long numThreads) {
                                                       QueryPredicates_ObjectFree,
                                                       QueryPredicates_Duplicate,
                                                       QueryPredicates_ArgSerialize,
-                                                      QueryPredicates_ArgDeserialize,
-                                                      QueryPredicates_ToString);
+                                                      QueryPredicates_ArgDeserialize);
 
     if (MR_RegisterObject(QueryPredicatesType) != REDISMODULE_OK) {
         return REDISMODULE_ERR;
@@ -1392,8 +1395,7 @@ int register_mr(RedisModuleCtx *ctx, long long numThreads) {
                                                      QueryLabelsArg_ObjectFree,
                                                      QueryLabelsArg_Duplicate,
                                                      QueryLabelsArg_Serialize,
-                                                     QueryLabelsArg_Deserialize,
-                                                     QueryLabelsArg_ToString);
+                                                     QueryLabelsArg_Deserialize);
 
     if (MR_RegisterObject(QueryLabelsArgType) != REDISMODULE_OK) {
         return REDISMODULE_ERR;
@@ -1404,7 +1406,6 @@ int register_mr(RedisModuleCtx *ctx, long long numThreads) {
                                          NULL,
                                          ListRecord_Serialize,
                                          ListRecord_Deserialize,
-                                         NULL,
                                          ListRecord_SendReply,
                                          NULL);
 
@@ -1417,7 +1418,6 @@ int register_mr(RedisModuleCtx *ctx, long long numThreads) {
                                         NULL,
                                         MapRecord_Serialize,
                                         MapRecord_Deserialize,
-                                        NULL,
                                         MapRecord_SendReply,
                                         NULL);
 
@@ -1430,7 +1430,6 @@ int register_mr(RedisModuleCtx *ctx, long long numThreads) {
                                            NULL,
                                            StringRecord_Serialize,
                                            StringRecord_Deserialize,
-                                           NULL,
                                            StringRecord_SendReply,
                                            NULL);
 
@@ -1443,7 +1442,6 @@ int register_mr(RedisModuleCtx *ctx, long long numThreads) {
                                          NULL,
                                          NullRecord_Serialize,
                                          NullRecord_Deserialize,
-                                         NULL,
                                          NullRecord_SendReply,
                                          NULL);
 
@@ -1458,7 +1456,6 @@ int register_mr(RedisModuleCtx *ctx, long long numThreads) {
                                            NULL,
                                            SeriesRecord_Serialize,
                                            SeriesRecord_Deserialize,
-                                           NULL,
                                            SeriesRecord_SendReply,
                                            NULL);
 
@@ -1471,7 +1468,6 @@ int register_mr(RedisModuleCtx *ctx, long long numThreads) {
                                          NULL,
                                          LongRecord_Serialize,
                                          LongRecord_Deserialize,
-                                         NULL,
                                          LongRecord_SendReply,
                                          NULL);
 
@@ -1484,7 +1480,6 @@ int register_mr(RedisModuleCtx *ctx, long long numThreads) {
                                            NULL,
                                            DoubleRecord_Serialize,
                                            DoubleRecord_Deserialize,
-                                           NULL,
                                            DoubleRecord_SendReply,
                                            NULL);
 
@@ -1493,19 +1488,19 @@ int register_mr(RedisModuleCtx *ctx, long long numThreads) {
     }
 
     SlotRangesRecordType = MR_RecordTypeCreate(
-        "SlotRangesRecord", SlotRangesRecord_Free, NULL, NULL, NULL, NULL, NULL, NULL);
+        "SlotRangesRecord", SlotRangesRecord_Free, NULL, NULL, NULL, NULL, NULL);
     if (MR_RegisterRecord(SlotRangesRecordType) != REDISMODULE_OK) {
         return REDISMODULE_ERR;
     }
 
     SeriesListRecordType = MR_RecordTypeCreate(
-        "SeriesListRecord", SeriesListRecord_Free, NULL, NULL, NULL, NULL, NULL, NULL);
+        "SeriesListRecord", SeriesListRecord_Free, NULL, NULL, NULL, NULL, NULL);
     if (MR_RegisterRecord(SeriesListRecordType) != REDISMODULE_OK) {
         return REDISMODULE_ERR;
     }
 
     StringListRecordType = MR_RecordTypeCreate(
-        "StringListRecord", StringListRecord_Free, NULL, NULL, NULL, NULL, NULL, NULL);
+        "StringListRecord", StringListRecord_Free, NULL, NULL, NULL, NULL, NULL);
     if (MR_RegisterRecord(StringListRecordType) != REDISMODULE_OK) {
         return REDISMODULE_ERR;
     }
@@ -1731,8 +1726,9 @@ Record *SeriesRecord_New(Series *series,
     while (RedisModule_DictNextC(iter, NULL, &chunk)) {
         if (series->funcs->GetNumOfSample(chunk) == 0) {
             if (unlikely(series->totalSamples != 0)) { // empty chunks are being removed
-                RedisModule_Log(
-                    mr_staticCtx, "error", "Empty chunk in a non empty series is invalid");
+                RedisModule_Log(mr_staticCtx,
+                                REDISMODULE_LOGLEVEL_WARNING,
+                                "Empty chunk in a non empty series is invalid");
             }
             break;
         }

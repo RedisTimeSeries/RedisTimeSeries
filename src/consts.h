@@ -158,6 +158,10 @@ typedef enum
 #define UNCOMPRESSED_ARG_STR "uncompressed"
 #define COMPRESSED_GORILLA_ARG_STR "compressed"
 
+// Max number of label key/value pairs allowed on a series.
+// This is enforced on command parsing and during RDB load.
+#define TS_MAX_LABELS_COUNT 1024
+
 // DC - Don't Care (Arbitrary value)
 #define DC 0
 
@@ -196,7 +200,7 @@ extern bool _dontAssertOnFailiure;
         } else {                                                                                   \
             extern RedisModuleCtx *rts_staticCtx;                                                  \
             if (unlikely(cond)) {                                                                  \
-                RedisModule_Log(rts_staticCtx, "warning", ##__VA_ARGS__);                          \
+                RedisModule_Log(rts_staticCtx, REDISMODULE_LOGLEVEL_WARNING, ##__VA_ARGS__);       \
             }                                                                                      \
         }                                                                                          \
     } while (0)
@@ -205,7 +209,7 @@ extern bool _dontAssertOnFailiure;
     do {                                                                                           \
         extern RedisModuleCtx *rts_staticCtx;                                                      \
         if (unlikely(cond)) {                                                                      \
-            RedisModule_Log(rts_staticCtx, "warning", ##__VA_ARGS__);                              \
+            RedisModule_Log(rts_staticCtx, REDISMODULE_LOGLEVEL_WARNING, ##__VA_ARGS__);           \
         }                                                                                          \
     } while (0)
 #endif
