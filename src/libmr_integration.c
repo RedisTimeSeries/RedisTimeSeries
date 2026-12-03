@@ -99,22 +99,6 @@ static void *QueryPredicates_Duplicate(void *arg) {
     return arg;
 }
 
-static char *QueryPredicates_ToString(void *arg) {
-    QueryPredicates_Arg *predicate_list = arg;
-    char out[250];
-    int index = 0;
-    index += sprintf(out, "QueryPredicates: len: %lu; ", predicate_list->predicates->count);
-    for (int i = 0; i < predicate_list->predicates->count; i++) {
-        QueryPredicate *predicate = predicate_list->predicates->list + i;
-        size_t len;
-        index += sprintf(out + index,
-                         "'%s=%s' ",
-                         RedisModule_StringPtrLen(predicate->key, &len),
-                         RedisModule_StringPtrLen(predicate->valuesList[0], &len));
-    }
-    return strdup(out);
-}
-
 static Record *DoubleRecord_Create(double val);
 static void DoubleRecord_Free(void *base);
 static void DoubleRecord_Add(Record *base, Record *element);
@@ -398,13 +382,6 @@ static void *QueryLabelsArg_Duplicate(void *arg) {
     QueryLabelsArg *a = (QueryLabelsArg *)arg;
     __atomic_add_fetch(&a->refCount, 1, __ATOMIC_RELAXED);
     return arg;
-}
-
-static char *QueryLabelsArg_ToString(void *arg) {
-    QueryLabelsArg *a = arg;
-    char out[64];
-    snprintf(out, sizeof(out), "QueryLabelsArg: subtype=%d", (int)a->subtype);
-    return strdup(out);
 }
 
 static void QueryLabelsArg_Serialize(WriteSerializationCtx *sctx, void *arg, MRError **error) {
@@ -959,8 +936,7 @@ static MRObjectType *MR_CreateType(char *type,
                                    ObjectFree free,
                                    ObjectDuplicate dup,
                                    ObjectSerialize serialize,
-                                   ObjectDeserialize deserialize,
-                                   ObjectToString tostring) {
+                                   ObjectDeserialize deserialize) {
     MRObjectType *ret = malloc(sizeof(*ret));
     *ret = (MRObjectType){
         .type = strdup(type),
@@ -968,7 +944,6 @@ static MRObjectType *MR_CreateType(char *type,
         .dup = dup,
         .serialize = serialize,
         .deserialize = deserialize,
-        .tostring = tostring,
     };
     return ret;
 }
@@ -978,7 +953,6 @@ static MRRecordType *MR_RecordTypeCreate(char *type,
                                          ObjectDuplicate dup,
                                          ObjectSerialize serialize,
                                          ObjectDeserialize deserialize,
-                                         ObjectToString tostring,
                                          SendAsRedisReply sendReply,
                                          HashTag hashTag) {
     MRRecordType *ret = malloc(sizeof *ret);
@@ -989,7 +963,6 @@ static MRRecordType *MR_RecordTypeCreate(char *type,
             .dup = dup,
             .serialize = serialize,
             .deserialize = deserialize,
-            .tostring = tostring,
         },
         .sendReply = sendReply,
         .hashTag = hashTag,
@@ -1412,8 +1385,7 @@ int register_mr(RedisModuleCtx *ctx, long long numThreads) {
                                                       QueryPredicates_ObjectFree,
                                                       QueryPredicates_Duplicate,
                                                       QueryPredicates_ArgSerialize,
-                                                      QueryPredicates_ArgDeserialize,
-                                                      QueryPredicates_ToString);
+                                                      QueryPredicates_ArgDeserialize);
 
     if (MR_RegisterObject(QueryPredicatesType) != REDISMODULE_OK) {
         return REDISMODULE_ERR;
@@ -1423,8 +1395,7 @@ int register_mr(RedisModuleCtx *ctx, long long numThreads) {
                                                      QueryLabelsArg_ObjectFree,
                                                      QueryLabelsArg_Duplicate,
                                                      QueryLabelsArg_Serialize,
-                                                     QueryLabelsArg_Deserialize,
-                                                     QueryLabelsArg_ToString);
+                                                     QueryLabelsArg_Deserialize);
 
     if (MR_RegisterObject(QueryLabelsArgType) != REDISMODULE_OK) {
         return REDISMODULE_ERR;
@@ -1435,7 +1406,6 @@ int register_mr(RedisModuleCtx *ctx, long long numThreads) {
                                          NULL,
                                          ListRecord_Serialize,
                                          ListRecord_Deserialize,
-                                         NULL,
                                          ListRecord_SendReply,
                                          NULL);
 
@@ -1448,7 +1418,6 @@ int register_mr(RedisModuleCtx *ctx, long long numThreads) {
                                         NULL,
                                         MapRecord_Serialize,
                                         MapRecord_Deserialize,
-                                        NULL,
                                         MapRecord_SendReply,
                                         NULL);
 
@@ -1461,7 +1430,6 @@ int register_mr(RedisModuleCtx *ctx, long long numThreads) {
                                            NULL,
                                            StringRecord_Serialize,
                                            StringRecord_Deserialize,
-                                           NULL,
                                            StringRecord_SendReply,
                                            NULL);
 
@@ -1474,7 +1442,6 @@ int register_mr(RedisModuleCtx *ctx, long long numThreads) {
                                          NULL,
                                          NullRecord_Serialize,
                                          NullRecord_Deserialize,
-                                         NULL,
                                          NullRecord_SendReply,
                                          NULL);
 
@@ -1489,7 +1456,6 @@ int register_mr(RedisModuleCtx *ctx, long long numThreads) {
                                            NULL,
                                            SeriesRecord_Serialize,
                                            SeriesRecord_Deserialize,
-                                           NULL,
                                            SeriesRecord_SendReply,
                                            NULL);
 
@@ -1502,7 +1468,6 @@ int register_mr(RedisModuleCtx *ctx, long long numThreads) {
                                          NULL,
                                          LongRecord_Serialize,
                                          LongRecord_Deserialize,
-                                         NULL,
                                          LongRecord_SendReply,
                                          NULL);
 
@@ -1515,7 +1480,6 @@ int register_mr(RedisModuleCtx *ctx, long long numThreads) {
                                            NULL,
                                            DoubleRecord_Serialize,
                                            DoubleRecord_Deserialize,
-                                           NULL,
                                            DoubleRecord_SendReply,
                                            NULL);
 
@@ -1524,19 +1488,19 @@ int register_mr(RedisModuleCtx *ctx, long long numThreads) {
     }
 
     SlotRangesRecordType = MR_RecordTypeCreate(
-        "SlotRangesRecord", SlotRangesRecord_Free, NULL, NULL, NULL, NULL, NULL, NULL);
+        "SlotRangesRecord", SlotRangesRecord_Free, NULL, NULL, NULL, NULL, NULL);
     if (MR_RegisterRecord(SlotRangesRecordType) != REDISMODULE_OK) {
         return REDISMODULE_ERR;
     }
 
     SeriesListRecordType = MR_RecordTypeCreate(
-        "SeriesListRecord", SeriesListRecord_Free, NULL, NULL, NULL, NULL, NULL, NULL);
+        "SeriesListRecord", SeriesListRecord_Free, NULL, NULL, NULL, NULL, NULL);
     if (MR_RegisterRecord(SeriesListRecordType) != REDISMODULE_OK) {
         return REDISMODULE_ERR;
     }
 
     StringListRecordType = MR_RecordTypeCreate(
-        "StringListRecord", StringListRecord_Free, NULL, NULL, NULL, NULL, NULL, NULL);
+        "StringListRecord", StringListRecord_Free, NULL, NULL, NULL, NULL, NULL);
     if (MR_RegisterRecord(StringListRecordType) != REDISMODULE_OK) {
         return REDISMODULE_ERR;
     }
