@@ -1,13 +1,22 @@
 """An RDB reload must preserve each kind of unfinished aggregation context."""
 import math
 
-from includes import Env
+from includes import Env, skip_on_rlec
 
 
 def test_compaction_contexts_survive_reload():
+    skip_on_rlec()  # Enterprise does not support SAVE / DEBUG RELOAD.
     env = Env()
     env.skipOnAOF()  # This test specifically checks the RDB context encoding.
     source = 'checkpoint:source{checkpoint}'
+    expected_latest = {
+        'min': 2.0, 'max': 4.0, 'sum': 6.0, 'count': 2.0,
+        'first': 2.0, 'last': 4.0, 'range': 2.0, 'avg': 3.0,
+        'var.p': 1.0, 'var.s': 2.0,
+        'std.p': 1.0, 'std.s': math.sqrt(2.0),
+        # The open bucket covers 0..2: trapezoid area 6 / duration 2.
+        'twa': 3.0,
+    }
     expected = {
         'min': 2.0, 'max': 8.0, 'sum': 14.0, 'count': 3.0,
         'first': 2.0, 'last': 8.0, 'range': 6.0, 'avg': 14.0 / 3,
@@ -29,6 +38,9 @@ def test_compaction_contexts_survive_reload():
         before = {agg: client.execute_command('TS.GET', dest, 'LATEST')
                   for agg, dest in destinations.items()}
         for agg, dest in destinations.items():
+            sample = before[agg]
+            assert len(sample) == 2 and sample[0] == 0, (agg, sample)
+            assert math.isclose(float(sample[1]), expected_latest[agg], rel_tol=1e-9), (agg, sample)
             assert client.execute_command('TS.GET', dest, 'LATEST') == before[agg]
             assert client.execute_command('TS.RANGE', dest, '-', '+') == []
 

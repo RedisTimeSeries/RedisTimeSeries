@@ -3,12 +3,8 @@
 These tests explicitly create a cluster even in the general test pass: selecting
 three shards without env='oss-cluster' still creates standalone Redis in QUICK=1.
 Small fixtures keep this contract test practical in both PR and nightly coverage.
-Enterprise runs use the configured proxy and its real topology; deploy each
-immutable LibMR protocol separately to cover both transports.
+The shared cluster helper skips these disposable OSS clusters on Enterprise.
 """
-from contextlib import contextmanager
-
-from includes import Env, RLEC_CLUSTER
 from distributed_query_utils import distributed_cluster, shard_connection
 from utils import slot_table
 
@@ -29,46 +25,15 @@ def _samples(samples):
     return [[row[0], *[float(v) for v in row[1:]]] for row in samples]
 
 
-@contextmanager
-def _data_connection(env, protocol):
-    if RLEC_CLUSTER:
-        with shard_connection(env, 1, protocol) as connection:
-            yield connection
-    else:
-        with env.getClusterConnectionIfNeeded() as connection:
-            yield connection
-
-
 def _check_distributed_queries(protocol, transport):
-    if RLEC_CLUSTER:
-        # Keep the Enterprise runner's configured endpoint. An existing database
-        # cannot change its immutable LibMR protocol: run its matching cases and
-        # run the other two cases on a database started with the other protocol.
-        env = Env(protocol=protocol)
-        coordinators = (1,)  # the Enterprise proxy chooses the coordinator
-        with shard_connection(env, 1, protocol) as admin:
-            assert 'rlec_version' in admin.info('server'), 'Expected an Enterprise endpoint'
-            config = admin.execute_command('CONFIG', 'GET', 'ts-libmr-protocol')
-            actual = config[1] if protocol == 2 else config[b'ts-libmr-protocol']
-            if actual.lower() != transport.encode():
-                print(f'Enterprise database uses {actual.decode()}; {transport} requires a separate deployment')
-                env.skip()
-            topology = admin.execute_command('timeseries.INFOCLUSTER')
-            assert isinstance(topology, list) and len(topology) == 5, topology
-            nodes = [dict(zip(node[::2], node[1::2])) for node in topology[4]]
-            assert len(nodes) >= 3, 'Distributed coverage requires at least three Enterprise shards'
-            assert all(node[b'status'] == b'connected' for node in nodes), nodes
-            slots = sorted(node[b'minHslot'] for node in nodes)[:3]
-    else:
-        env = distributed_cluster(protocol, transport)
-        coordinators = range(1, 4)
-        slots = (0, 8192, 16383)
+    env = distributed_cluster(protocol, transport)
+    slots = (0, 8192, 16383)
     env.flush()
     keys = [f'sensor:{{{slot_table[slot]}}}'.encode() for slot in slots]
     empty = f'empty:{{{slot_table[slots[-1]]}}}'.encode()
     labels = [{b'metric': b'temp', b'site': b'shared', b'sensor': str(i).encode()}
               for i in range(3)]
-    with _data_connection(env, protocol) as client:
+    with env.getClusterConnectionIfNeeded() as client:
         for i, key in enumerate(keys):
             encoding = 'UNCOMPRESSED' if i == 1 else 'COMPRESSED'
             client.execute_command('TS.CREATE', key, 'ENCODING', encoding,
@@ -78,9 +43,8 @@ def _check_distributed_queries(protocol, transport):
                 client.execute_command('TS.ADD', key, timestamp, i * 10 + timestamp)
         client.execute_command('TS.CREATE', empty, 'LABELS', 'metric', 'empty')
 
-    # Each OSS node coordinates queries. Enterprise exercises the proxy path.
-    # In both cases the selected keys live on three distinct shards.
-    for shard in coordinators:
+    # Each OSS node coordinates queries over keys on three distinct shards.
+    for shard in range(1, 4):
         with shard_connection(env, shard, protocol) as coordinator:
             assert set(coordinator.execute_command('TS.QUERYINDEX', 'metric=temp')) == set(keys)
             assert set(coordinator.execute_command('TS.QUERYINDEX', 'metric=temp', 'sensor!=(1)')) == {keys[0], keys[2]}
@@ -137,7 +101,7 @@ def _check_distributed_queries(protocol, transport):
             assert _samples(samples) == [[0, 37.5], [5, 51.0], [10, 63.0]]
 
     # LATEST must serialize an unfinished compaction bucket without mutating it.
-    with _data_connection(env, protocol) as client:
+    with env.getClusterConnectionIfNeeded() as client:
         source = f'source:{{{slot_table[slots[-1]]}}}'
         dest = f'compact:{{{slot_table[slots[-1]]}}}'.encode()
         client.execute_command('TS.CREATE', source)
