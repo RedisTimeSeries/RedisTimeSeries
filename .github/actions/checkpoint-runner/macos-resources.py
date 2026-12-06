@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bounded snapshots for the unsplit macOS runner; stdout is streamed by CI."""
+"""Bounded host-health snapshots retained by the checkpoint action."""
 import datetime
 import os
 import re
@@ -33,10 +33,10 @@ def process_summary(output):
     rows = []
     for line in output.splitlines():
         fields = line.split(None, 4)
-        if len(fields) == 5 and any(name in os.path.basename(fields[4]).lower()
-                                   for name in ['redis', 'python', 'runner']):
-            rows.append(' '.join(fields[:4] + [os.path.basename(fields[4])]))
-    return 'PID PPID CPU_PERCENT RSS_KB EXECUTABLE\n' + '\n'.join(rows)
+        if len(fields) == 5:
+            rows.append(fields[:4] + [os.path.basename(fields[4])])
+    rows.sort(key=lambda fields: float(fields[2]), reverse=True)
+    return 'PID PPID CPU_PERCENT RSS_KB EXECUTABLE\n' + '\n'.join(' '.join(row) for row in rows[:10])
 
 
 def snapshot():
@@ -51,6 +51,11 @@ def snapshot():
 
     for command in [['/usr/bin/vm_stat'], ['/usr/sbin/sysctl', 'vm.swapusage'],
                     ['/usr/sbin/sysctl', '-n', 'kern.memorystatus_vm_pressure_level'],
+                    ['/usr/sbin/sysctl', '-n', 'vm.loadavg'],
+                    ['/usr/bin/curl', '--silent', '--output', '/dev/null',
+                     '--connect-timeout', '3', '--max-time', '5',
+                     '--write-out', 'github_http_code=%{http_code} github_request_seconds=%{time_total}\n',
+                     'https://github.com/'],
                     ['/bin/ps', '-axo', 'pid=,ppid=,%cpu=,rss=,comm=']]:
         try:
             result = subprocess.run(command, capture_output=True, text=True, timeout=10)
@@ -61,15 +66,12 @@ def snapshot():
                 if level in ('2', '4'):
                     print('::warning::macOS reports elevated VM pressure: ' + level, flush=True)
             if command[0] == '/bin/ps':
-                # Exclude arguments and unrelated processes from the CI log.
+                # Keep executable names only, including unrelated CPU-heavy processes.
                 output = process_summary(output)
             print(command[0], 'exit=', result.returncode, '\n' + output, flush=True)
         except (OSError, subprocess.TimeoutExpired) as error:
             print(command[0], type(error).__name__, flush=True)
 
 
-while True:
+if __name__ == '__main__':
     snapshot()
-    if '--once' in sys.argv:
-        break
-    time.sleep(60)

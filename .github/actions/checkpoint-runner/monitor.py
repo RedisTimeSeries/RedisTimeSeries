@@ -12,7 +12,7 @@ PYTHON = str(Path(sys.executable).resolve(strict=True))
 # Never accept an executable from command-line input or resolve it through PATH.
 NODE = '/usr/local/bin/node'
 REPORT_FILENAME = 'runner-health.log'
-SAMPLER = HERE.parent / 'run-tests' / 'macos-resources.py'
+SAMPLER = HERE / 'macos-resources.py'
 
 
 def upload_report(directory, baseline):
@@ -35,13 +35,18 @@ def monitor(directory, baseline):
     report = directory / REPORT_FILENAME
     next_upload = time.monotonic() if baseline else time.monotonic() + 300
     prior_warning = False
+    previous_sample = None
     while True:
         started = time.monotonic()
+        wall_time = time.time()
         result = subprocess.run([PYTHON, '-u', SAMPLER, '--once'], capture_output=True, text=True)
         with report.open('a') as output:
+            if previous_sample is not None:
+                print(f'sample_gap_seconds={wall_time - previous_sample:.3f}', file=output)
             output.write(result.stdout)
             if result.returncode:
                 print(f'sampler_exit={result.returncode}', file=output)
+        previous_sample = wall_time
         warning = '::warning::' in result.stdout
         if time.monotonic() >= next_upload or (warning and not prior_warning):
             uploaded = upload_report(directory, baseline)

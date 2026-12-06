@@ -40,6 +40,13 @@ class MonitorTests(unittest.TestCase):
                     monitor.monitor(Path(directory), False)
                 self.assertIn('pressure', (Path(directory) / 'runner-health.log').read_text())
 
+    def test_vm_pause_is_recorded_between_samples(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(monitor.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, stdout='sample\n')), patch.object(monitor.time, 'time', side_effect=[100, 280]), patch.object(monitor.time, 'sleep', side_effect=[None, InterruptedError]):
+                with self.assertRaises(InterruptedError):
+                    monitor.monitor(Path(directory), False)
+                self.assertIn('sample_gap_seconds=180.000', (Path(directory) / 'runner-health.log').read_text())
+
     def test_retry_uploads_retained_samples_and_clears_report(self):
         with tempfile.TemporaryDirectory() as directory:
             report = Path(directory) / 'runner-health.log'
