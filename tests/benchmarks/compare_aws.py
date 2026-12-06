@@ -77,6 +77,25 @@ def remote_commands(inventory, key, commands, host='server_public_ip'):
 
 def configure_affinity(output, inventory, key):
     script = Path(__file__).with_name('configure_affinity.py').read_text()
+    from redisbench_admin.utils.remote import execute_remote_commands
+    install = """set -e
+choose_perf() {
+  for p in /usr/bin/perf /usr/lib/linux-tools/*/perf; do
+    if [ -x "$p" ] && "$p" stat -e cpu-clock -- true >/dev/null 2>&1; then echo "$p"; return 0; fi
+  done
+  return 1
+}
+if ! choose_perf > /tmp/mrange-perf-path; then
+  apt-get -qq update
+  DEBIAN_FRONTEND=noninteractive apt-get -yq install linux-tools-aws
+  choose_perf > /tmp/mrange-perf-path
+fi
+command -v ss
+"""
+    status, _, errors = execute_remote_commands(inventory['server_public_ip'], inventory['user'], str(key),
+        ['sudo -n bash -c ' + shlex.quote(install)], 22, timeout=360)[0]
+    if status:
+        raise RuntimeError(f'Profiler setup failed: {errors}')
     sampler = Path(__file__).with_name('mrange_client.py').read_text()
     remote_commands(inventory, key, ['printf %s ' + shlex.quote(sampler) + ' > /tmp/mrange_client.py'])
     command = 'sudo -n python3 -c ' + shlex.quote(script) + ' loopback "$(command -v redis-benchmark)" "$(command -v memtier_benchmark)"'
@@ -251,9 +270,13 @@ def run_remote_runner():
             with ThreadPoolExecutor(2) as pool:
                 return dict(zip(('server','client'), pool.map(sample, ('server','client'))))
         before = both()
-        measured = [c.replace('redis-benchmark ', 'python3 /tmp/mrange_client.py redis-benchmark ', 1) for c in commands]
+        measured = [c.replace('redis-benchmark ', 'sudo -n python3 /tmp/mrange_client.py "$(command -v redis-benchmark)" ', 1) for c in commands]
         result = original_exec(ip, user, keyfile, measured, *args, **kwargs)
         after = both()
+        from redisbench_admin.utils.remote import connect_remote_ssh
+        archive, = remote_commands(inv, keyfile, ['cat /tmp/mrange-profile-path'])
+        with connect_remote_ssh(22, keyfile, ip, user) as ssh, ssh.open_sftp() as sftp:
+            sftp.get(archive.strip(), 'profile.tar.gz')
         waits, = remote_commands(inv, keyfile, ['cat /tmp/mrange-client-wait.json'], 'client_public_ip')
         Path('probe.txt').write_text(json.dumps(dict(before=before, after=after, client_threads=json.loads(waits))))
         return result
