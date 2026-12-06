@@ -217,6 +217,24 @@ def compare(args):
             raise ValueError('Redis version changed during comparison')
         return value
 
+    spec, = specs
+    if spec.name != 'ts_mrange_tsbs_alike_cpu-max-all-1.yml':
+        raise ValueError('Expected the single MRANGE workload')
+    config = yaml.safe_load(spec.read_text())
+    params = next(entry['parameters'] for entry in config['clientconfig'] if 'parameters' in entry)
+    def set_size(count):
+        for entry in params:
+            for name, value in [('clients', 1), ('threads', 1), ('pipeline', 1), ('requests', count)]:
+                if name in entry:
+                    entry[name] = value
+        spec.write_text(yaml.safe_dump(config, sort_keys=False))
+
+    set_size(625)
+    pilot = run(spec, modules['master'], output / 'calibration')
+    count = round(60 * pilot['ops_per_sec'])
+    print(f"Calibration: 625 requests at {pilot['ops_per_sec']} requests/s; measuring {count} per run", flush=True)
+    (output / 'calibration.json').write_text(json.dumps(dict(pilot=pilot, requests=count)))
+    set_size(count)
     return run_pairs(specs, modules, output, run, results,
                      max_retries=args.max_retries, abort_on=(RemoteResetError,), fixed_pairs=args.pairs)
 
