@@ -26,11 +26,6 @@ def provision(state, source, shard=0):
 
     config = yaml.safe_load((source / 'defaults.yml').read_text())
     directory, _, _ = fetch_remote_setup_from_config(config['remote'])
-    # The existing Terraform outputs expect a client address even with zero client instances.
-    tf_root = Path(directory)
-    (tf_root / 'loopback.auto.tfvars.json').write_text(json.dumps({'client_instance_count': 0}))
-    outputs = tf_root / 'output.tf'
-    outputs.write_text(outputs.read_text().replace('aws_instance.client[0]', 'aws_instance.server[0]'))
     # Persist before apply so the always() step can clean up a partial deployment.
     data = {'terraform_dir': directory}
     state.write_text(json.dumps(data))
@@ -44,8 +39,8 @@ def provision(state, source, shard=0):
     code, user, server_private, server_public, port, _, client_public = result
     if code:
         raise RuntimeError(f'Terraform apply failed: {code}')
-    assert client_public == server_public
-    data.update(user=user, server_private_ip="127.0.0.1",
+    assert server_public != client_public
+    data.update(user=user, server_private_ip=server_private,
                 server_public_ip=server_public, client_public_ip=client_public, port=port)
     state.write_text(json.dumps(data))
 
@@ -92,16 +87,24 @@ if ! choose_perf > /tmp/mrange-perf-path; then
 fi
 command -v ss
 """
-    status, _, errors = execute_remote_commands(inventory['server_public_ip'], inventory['user'], str(key),
-        ['sudo -n bash -c ' + shlex.quote(install)], 22, timeout=360)[0]
-    if status:
-        raise RuntimeError(f'Profiler setup failed: {errors}')
-    sampler = Path(__file__).with_name('mrange_client.py').read_text()
-    remote_commands(inventory, key, ['printf %s ' + shlex.quote(sampler) + ' > /tmp/mrange_client.py'])
-    command = 'sudo -n python3 -c ' + shlex.quote(script) + ' loopback "$(command -v redis-benchmark)" "$(command -v memtier_benchmark)"'
-    result, = remote_commands(inventory, key, [command])
-    settings = json.loads(result)
-    (output / 'affinity.json').write_text(json.dumps(settings, indent=2))
+    for role in ('server','client'):
+        status, _, errors = execute_remote_commands(inventory[role+'_public_ip'], inventory['user'], str(key),
+            ['sudo -n bash -c ' + shlex.quote(install)], 22, timeout=360)[0]
+        if status:
+            raise RuntimeError(f'Profiler setup failed: {errors}')
+    settings = {}
+    for host in ('server', 'client'):
+        command = 'sudo -n python3 -c ' + shlex.quote(script) + ' ' + host
+        if host == 'client':
+            # Resolve in the SSH user's PATH before sudo changes it.
+            command += ' "$(command -v redis-benchmark)" "$(command -v memtier_benchmark)"'
+        if host == 'client':
+            sampler = Path(__file__).with_name('mrange_client.py').read_text()
+            remote_commands(inventory, key, ['printf %s ' + shlex.quote(sampler) + ' > /tmp/mrange_client.py'], 'client_public_ip')
+        result, = remote_commands(inventory, key, [command], host + '_public_ip')
+        settings[host] = json.loads(result)
+        (output / 'affinity.json').write_text(json.dumps(settings, indent=2) + '\n')
+        print(f"{host} benchmark CPUs: {settings[host]['cpulist']}", flush=True)
     inventory['server_cpulist'] = settings['server']['cpulist']
     inventory['client_cpulist'] = settings['client']['cpulist']
 
@@ -287,12 +290,20 @@ def run_remote_runner():
         def both():
             with ThreadPoolExecutor(2) as pool:
                 return dict(zip(('server','client'), pool.map(sample, ('server','client'))))
+        start_server = """set -e
+pid=$(redis-cli --raw INFO server | sed -n 's/^process_id://p' | tr -d '[:space:]')
+perf=$(cat /tmp/mrange-perf-path)
+nohup "$perf" record -e cpu-clock -F 99 --call-graph fp -p "$pid" -o /tmp/mrange-server-perf.data </dev/null >/tmp/mrange-server-perf.log 2>&1 &
+echo $! >/tmp/mrange-server-perf.pid
+"""
+        remote_commands(inv, keyfile, ['sudo -n bash -c ' + shlex.quote(start_server)])
         before = both()
         measured = [c.replace('redis-benchmark ', 'sudo -n python3 /tmp/mrange_client.py "$(command -v redis-benchmark)" ', 1) for c in commands]
         result = original_exec(ip, user, keyfile, measured, *args, **kwargs)
         after = both()
+        remote_commands(inv, keyfile, ['sudo -n kill -INT "$(cat /tmp/mrange-server-perf.pid)"'])
         from redisbench_admin.utils.remote import connect_remote_ssh
-        archive, = remote_commands(inv, keyfile, ['cat /tmp/mrange-profile-path'])
+        archive, = remote_commands(inv, keyfile, ['cat /tmp/mrange-profile-path'], 'client_public_ip')
         with connect_remote_ssh(22, keyfile, ip, user) as ssh, ssh.open_sftp() as sftp:
             sftp.get(archive.strip(), 'profile.tar.gz')
         waits, = remote_commands(inv, keyfile, ['cat /tmp/mrange-client-wait.json'], 'client_public_ip')

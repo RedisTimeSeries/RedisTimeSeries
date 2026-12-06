@@ -12,8 +12,6 @@ import time
 
 args = sys.argv[1:]
 port = args[args.index('-p') + 1]
-info = subprocess.check_output(['redis-cli', '-p', port, '--raw', 'INFO', 'server'], text=True)
-server = next(line.split(':')[1] for line in info.splitlines() if line.startswith('process_id:'))
 uid, gid = int(os.environ['SUDO_UID']), int(os.environ['SUDO_GID'])
 report = Path(tempfile.mkdtemp(prefix='mrange-profile-'))
 perf = Path('/tmp/mrange-perf-path').read_text().strip()
@@ -22,7 +20,7 @@ waits = {}
 try:
     with (report/'perf.log').open('w') as log, gzip.open(report/'sockets.txt.gz', 'wt') as sockets:
         recorder = subprocess.Popen([perf, 'record', '-e', 'cpu-clock', '-F', '99', '--call-graph', 'fp',
-                                     '-p', f'{server},{p.pid}', '-o', str(report/'perf.data')],
+                                     '-p', str(p.pid), '-o', str(report/'perf.data')],
                                     stdout=log, stderr=log)
         try:
             sample_at = 0
