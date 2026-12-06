@@ -107,7 +107,11 @@ def configure(role, clients):
             if int(rps.read_text().strip().replace(',', ''), 16):
                 raise RuntimeError(f'RPS still enabled: {rps}')
     selected, reserved, effective = select_isolated_cores(
-        irqs, allowed, siblings, 2)
+        irqs, allowed, siblings, 4 if role == "loopback" else 2)
+    if role == "loopback":
+        server, client = selected[:2], selected[2:]
+        assert not set.union(*(siblings[c] for c in server)).intersection(set.union(*(siblings[c] for c in client)))
+        return dict(server=dict(cpulist=','.join(map(str, server))), client=dict(cpulist=','.join(map(str, client)), clients=[wrap_client(p, client) for p in clients]))
     data = dict(role=role, cpulist=','.join(map(str, selected)),
                 reserved_cpus=sorted(reserved), nic_irqs=effective, requested_nic_irqs=irqs,
                 irqbalance_stopped=active,

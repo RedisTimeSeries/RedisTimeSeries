@@ -26,6 +26,11 @@ def provision(state, source, shard=0):
 
     config = yaml.safe_load((source / 'defaults.yml').read_text())
     directory, _, _ = fetch_remote_setup_from_config(config['remote'])
+    # The existing Terraform outputs expect a client address even with zero client instances.
+    tf_root = Path(directory)
+    (tf_root / 'loopback.auto.tfvars.json').write_text(json.dumps({'client_instance_count': 0}))
+    outputs = tf_root / 'output.tf'
+    outputs.write_text(outputs.read_text().replace('aws_instance.client[0]', 'aws_instance.server[0]'))
     # Persist before apply so the always() step can clean up a partial deployment.
     data = {'terraform_dir': directory}
     state.write_text(json.dumps(data))
@@ -39,7 +44,8 @@ def provision(state, source, shard=0):
     code, user, server_private, server_public, port, _, client_public = result
     if code:
         raise RuntimeError(f'Terraform apply failed: {code}')
-    data.update(user=user, server_private_ip=server_private,
+    assert client_public == server_public
+    data.update(user=user, server_private_ip="127.0.0.1",
                 server_public_ip=server_public, client_public_ip=client_public, port=port)
     state.write_text(json.dumps(data))
 
@@ -71,19 +77,12 @@ def remote_commands(inventory, key, commands, host='server_public_ip'):
 
 def configure_affinity(output, inventory, key):
     script = Path(__file__).with_name('configure_affinity.py').read_text()
-    settings = {}
-    for host in ('server', 'client'):
-        command = 'sudo -n python3 -c ' + shlex.quote(script) + ' ' + host
-        if host == 'client':
-            # Resolve in the SSH user's PATH before sudo changes it.
-            command += ' "$(command -v redis-benchmark)" "$(command -v memtier_benchmark)"'
-        if host == 'client':
-            sampler = Path(__file__).with_name('mrange_client.py').read_text()
-            remote_commands(inventory, key, ['printf %s ' + shlex.quote(sampler) + ' > /tmp/mrange_client.py'], 'client_public_ip')
-        result, = remote_commands(inventory, key, [command], host + '_public_ip')
-        settings[host] = json.loads(result)
-        (output / 'affinity.json').write_text(json.dumps(settings, indent=2) + '\n')
-        print(f"{host} benchmark CPUs: {settings[host]['cpulist']}", flush=True)
+    sampler = Path(__file__).with_name('mrange_client.py').read_text()
+    remote_commands(inventory, key, ['printf %s ' + shlex.quote(sampler) + ' > /tmp/mrange_client.py'])
+    command = 'sudo -n python3 -c ' + shlex.quote(script) + ' loopback "$(command -v redis-benchmark)" "$(command -v memtier_benchmark)"'
+    result, = remote_commands(inventory, key, [command])
+    settings = json.loads(result)
+    (output / 'affinity.json').write_text(json.dumps(settings, indent=2))
     inventory['server_cpulist'] = settings['server']['cpulist']
     inventory['client_cpulist'] = settings['client']['cpulist']
 
