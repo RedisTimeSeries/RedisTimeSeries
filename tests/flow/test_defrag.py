@@ -4,11 +4,6 @@ from includes import *
 from RLTest import Defaults
 
 def enableDefrag(env):
-    version = env.cmd('info', 'server')['redis_version']
-    if '6.0' in version:
-        # skip on version 6.0 and defrag API for modules was not supported on this version.
-        env.skip()
-
     # make defrag as aggressive as possible
     env.cmd('CONFIG', 'SET', 'hz', '100')
     env.cmd('CONFIG', 'SET', 'active-defrag-ignore-bytes', '1')
