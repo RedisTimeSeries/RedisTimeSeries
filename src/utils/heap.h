@@ -102,13 +102,6 @@ int heap_size(const heap_t *hp);
 size_t heap_sizeof(unsigned int size);
 
 /**
- * Remove item
- *
- * @param[in] item The item that is to be removed
- * @return item to be removed; NULL if item does not exist */
-void *heap_remove_item(heap_t *hp, const void *item);
-
-/**
  * Test membership of item
  *
  * @param[in] item The item to test

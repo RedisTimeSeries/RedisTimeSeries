@@ -206,25 +206,6 @@ static int __item_get_idx(const heap_t *h, const void *item) {
     return -1;
 }
 
-void *heap_remove_item(heap_t *h, const void *item) {
-    int idx = __item_get_idx(h, item);
-
-    if (idx == -1)
-        return NULL;
-
-    /* swap the item we found with the last item on the heap */
-    void *ret_item = h->array[idx];
-    h->array[idx] = h->array[h->count - 1];
-    h->array[h->count - 1] = NULL;
-
-    h->count -= 1;
-
-    /* ensure heap property */
-    __pushup(h, idx);
-
-    return ret_item;
-}
-
 int heap_contains_item(const heap_t *h, const void *item) {
     return __item_get_idx(h, item) != -1;
 }

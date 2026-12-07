@@ -17,20 +17,16 @@ RedisModuleBlockedClient *RTS_BlockClient(RedisModuleCtx *ctx,
     assert(ctx != NULL);
 
     RedisModuleBlockedClient *bc = RedisModule_BlockClient(ctx, NULL, NULL, free_privdata, 0);
-    if (CheckVersionForBlockedClientMeasureTime()) {
-        // report block client start time
-        RedisModule_BlockedClientMeasureTimeStart(bc);
-    }
+    // report block client start time
+    RedisModule_BlockedClientMeasureTimeStart(bc);
     return bc;
 }
 
 void RTS_UnblockClient(RedisModuleBlockedClient *bc, void *privdata) {
     assert(bc != NULL);
 
-    if (CheckVersionForBlockedClientMeasureTime()) {
-        // report block client end time
-        RedisModule_BlockedClientMeasureTimeEnd(bc);
-    }
+    // report block client end time
+    RedisModule_BlockedClientMeasureTimeEnd(bc);
     RedisModule_UnblockClient(bc, privdata);
 }
 
@@ -47,7 +43,7 @@ RedisModuleBlockedClient *RTS_BlockClientOnKey(RedisModuleCtx *ctx,
     // Like XREAD, keep waiting across deletion; Redis handles slot redirection.
     RedisModuleBlockedClient *bc = RedisModule_BlockClientOnKeys(
         ctx, reply_callback, timeout_callback, free_privdata, timeout_ms, &key, 1, privdata);
-    if (bc && CheckVersionForBlockedClientMeasureTime()) {
+    if (bc) {
         RedisModule_BlockedClientMeasureTimeStart(bc);
     }
     return bc;

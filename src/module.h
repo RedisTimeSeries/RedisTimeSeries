@@ -169,8 +169,6 @@ int CreateTsKey(RedisModuleCtx *ctx,
                 Series **series,
                 RedisModuleKey **key);
 
-bool CheckVersionForBlockedClientMeasureTime();
-
 GetSeriesResult CheckDictSeriesPermissions(RedisModuleCtx *ctx,
                                            RedisModuleDict *dict,
                                            const GetSeriesFlags flags);
