@@ -39,7 +39,7 @@ def monitor(directory, baseline):
     while True:
         started = time.monotonic()
         wall_time = time.time()
-        result = subprocess.run([PYTHON, '-u', SAMPLER, '--once'], capture_output=True, text=True)
+        result = subprocess.run([PYTHON, '-u', SAMPLER], capture_output=True, text=True)
         with report.open('a') as output:
             if previous_sample is not None:
                 print(f'sample_gap_seconds={wall_time - previous_sample:.3f}', file=output)

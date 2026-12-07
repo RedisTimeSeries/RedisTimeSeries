@@ -139,7 +139,6 @@ jobs:
           echo "${OS}"
           echo "os=${OS}" >> $GITHUB_OUTPUT
   macos:
-    timeout-minutes: 360
     env:
       TAGGED: ${{ needs.setup-environment.outputs.TAGGED }}
       VERSION: ${{ needs.setup-environment.outputs.TAG }}
