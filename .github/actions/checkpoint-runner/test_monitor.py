@@ -1,8 +1,9 @@
-"""Offline regression checks for checkpoint subprocess selection and recovery."""
+"""Exercise hung sampling, failed uploads and independent checkpointing offline."""
 import importlib.util
 from pathlib import Path
 import subprocess
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -12,52 +13,97 @@ spec.loader.exec_module(monitor)
 
 
 class MonitorTests(unittest.TestCase):
-    def test_baseline_uses_fixed_executables_and_preserves_path_argument(self):
-        with tempfile.TemporaryDirectory(prefix='health ; $(false) ') as directory:
-            with patch.object(monitor.subprocess, 'run') as run, patch.dict(monitor.os.environ, {'GITHUB_RUN_ATTEMPT': '1', 'PATH': '/untrusted'}):
-                run.return_value = subprocess.CompletedProcess([], 0, stdout='sample\n')
-                monitor.monitor(Path(directory), True)
-                sample, upload = run.call_args_list
-                self.assertTrue(Path(sample.args[0][0]).is_absolute())
-                self.assertEqual(upload.args[0][0], '/usr/local/bin/node')
-                self.assertEqual(upload.args[0][-1], 'runner-health.log')
-                self.assertEqual(upload.kwargs['cwd'], Path(directory))
-                self.assertNotIn('shell', upload.kwargs)
-                self.assertEqual(upload.kwargs['timeout'], 45)
-                self.assertFalse((Path(directory) / 'runner-health.log').exists())
+    def test_hung_sampler_preserves_partial_output_and_recovers(self):
+        with tempfile.TemporaryDirectory() as root:
+            directory = Path(root)
+            script = directory / 'probe.py'
+            script.write_text('import time; print("partial probe", flush=True); time.sleep(20)')
+            with patch.object(monitor, 'SAMPLER', script), patch.object(monitor, 'SAMPLE_TIMEOUT', 0.5):
+                monitor.sample(directory)
+            self.assertIn('partial probe', (directory / monitor.REPORT_FILENAME).read_text())
+            self.assertIn('sample_failed=TimeoutExpired', (directory / 'monitor-status.log').read_text())
+            script.write_text('print("recovered", flush=True)')
+            with patch.object(monitor, 'SAMPLER', script):
+                monitor.sample(directory)
+            self.assertIn('recovered', (directory / monitor.REPORT_FILENAME).read_text())
 
-    def test_failed_baseline_preserves_samples_and_fails_startup(self):
-        with tempfile.TemporaryDirectory() as directory:
-            with patch.object(monitor.subprocess, 'run', side_effect=[subprocess.CompletedProcess([], 0, stdout='sample\n'), subprocess.TimeoutExpired('node', 45)]), patch.dict(monitor.os.environ, {'GITHUB_RUN_ATTEMPT': '1'}):
+    def test_upload_failure_retains_data_and_next_upload_includes_failure(self):
+        with tempfile.TemporaryDirectory() as root, patch.dict(monitor.os.environ, {'GITHUB_RUN_ATTEMPT': '1'}):
+            directory = Path(root)
+            report = directory / monitor.REPORT_FILENAME
+            report.write_text('sample data')
+            with patch.object(monitor.subprocess, 'run', side_effect=OSError('SECRET')):
+                self.assertFalse(monitor.upload_report(directory))
+            def upload(command, **kwargs):
+                snapshot = (Path(kwargs['cwd']) / monitor.REPORT_FILENAME).read_text()
+                self.assertIn('sample data', snapshot)
+                self.assertIn('upload_failed=OSError', snapshot)
+                self.assertNotIn('SECRET', snapshot)
+                self.assertEqual(command[0], '/usr/local/bin/node')
+                self.assertEqual(kwargs['timeout'], 45)
+                self.assertNotIn('shell', kwargs)
+                report.write_text('new sample during upload')
+            with patch.object(monitor.subprocess, 'run', side_effect=upload):
+                self.assertTrue(monitor.upload_report(directory))
+            self.assertEqual(report.read_text(), 'new sample during upload')
+            self.assertIn('upload_success', (directory / 'monitor-status.log').read_text())
+
+    def test_failed_baseline_stops_startup(self):
+        with tempfile.TemporaryDirectory() as root, patch.dict(monitor.os.environ, {'GITHUB_RUN_ATTEMPT': '1'}):
+            with patch.object(monitor.subprocess, 'run', side_effect=subprocess.TimeoutExpired('node', 45)):
                 with self.assertRaises(subprocess.TimeoutExpired):
-                    monitor.monitor(Path(directory), True)
-                self.assertEqual((Path(directory) / 'runner-health.log').read_text(), 'sample\n')
+                    monitor.upload_report(Path(root), True)
 
-    def test_background_upload_failure_retains_samples_for_retry(self):
-        with tempfile.TemporaryDirectory() as directory:
-            with patch.object(monitor.subprocess, 'run', side_effect=[subprocess.CompletedProcess([], 0, stdout='::warning:: pressure\n'), OSError('offline')]), patch.dict(monitor.os.environ, {'GITHUB_RUN_ATTEMPT': '1'}), patch.object(monitor.time, 'sleep', side_effect=InterruptedError):
-                with self.assertRaises(InterruptedError):
-                    monitor.monitor(Path(directory), False)
-                self.assertIn('pressure', (Path(directory) / 'runner-health.log').read_text())
+    def test_checkpoint_can_read_live_partial_sampler_output(self):
+        with tempfile.TemporaryDirectory() as root, patch.dict(monitor.os.environ, {'GITHUB_RUN_ATTEMPT': '1'}):
+            directory = Path(root)
+            sampling = threading.Event()
+            release = threading.Event()
+            uploaded = threading.Event()
+            stop = threading.Event()
+            def run(command, **kwargs):
+                if command[0] == monitor.PYTHON:
+                    kwargs['stdout'].write('incomplete sample\n')
+                    kwargs['stdout'].flush()
+                    sampling.set()
+                    release.wait(3)
+                    return subprocess.CompletedProcess(command, 0)
+                snapshot = (Path(kwargs['cwd']) / monitor.REPORT_FILENAME).read_text()
+                if 'incomplete sample' in snapshot and 'sample_begin' in snapshot:
+                    uploaded.set()
+            with patch.object(monitor.subprocess, 'run', side_effect=run), patch.object(monitor, 'INTERVAL', 0.02):
+                sampler = threading.Thread(target=monitor.sample, args=(directory,))
+                publisher = threading.Thread(target=monitor.publish_loop, args=(directory, stop))
+                sampler.start()
+                try:
+                    self.assertTrue(sampling.wait(2))
+                    publisher.start()
+                    self.assertTrue(uploaded.wait(2))
+                    self.assertTrue(sampler.is_alive())
+                finally:
+                    release.set()
+                    stop.set()
+                    sampler.join(3)
+                    if publisher.ident is not None:
+                        publisher.join(3)
 
-    def test_vm_pause_is_recorded_between_samples(self):
-        with tempfile.TemporaryDirectory() as directory:
-            with patch.object(monitor.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, stdout='sample\n')), patch.object(monitor.time, 'time', side_effect=[100, 280]), patch.object(monitor.time, 'sleep', side_effect=[None, InterruptedError]):
-                with self.assertRaises(InterruptedError):
-                    monitor.monitor(Path(directory), False)
-                self.assertIn('sample_gap_seconds=180.000', (Path(directory) / 'runner-health.log').read_text())
+    def test_snapshot_size_is_bounded(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / 'large.log'
+            path.write_bytes(b'x' * (monitor.SNAPSHOT_BYTES * 2) + b'end')
+            data = monitor.tail(path)
+            self.assertEqual(len(data), monitor.SNAPSHOT_BYTES)
+            self.assertTrue(data.endswith(b'end'))
 
-    def test_retry_uploads_retained_samples_and_clears_report(self):
-        with tempfile.TemporaryDirectory() as directory:
-            report = Path(directory) / 'runner-health.log'
-            report.write_text('retained sample\n')
-            with patch.object(monitor.subprocess, 'run', side_effect=OSError('offline')), patch.dict(monitor.os.environ, {'GITHUB_RUN_ATTEMPT': '1'}):
-                self.assertFalse(monitor.upload_report(Path(directory), False))
-            self.assertEqual(report.read_text(), 'retained sample\n')
-            with patch.object(monitor.subprocess, 'run') as run, patch.dict(monitor.os.environ, {'GITHUB_RUN_ATTEMPT': '1'}):
-                self.assertTrue(monitor.upload_report(Path(directory), False))
-                self.assertEqual(run.call_args.kwargs['cwd'], Path(directory))
-            self.assertFalse(report.exists())
+    def test_sampler_stderr_is_not_published(self):
+        with tempfile.TemporaryDirectory() as root:
+            directory = Path(root)
+            script = directory / 'probe.py'
+            script.write_text('import sys; print("SECRET", file=sys.stderr); sys.exit(1)')
+            with patch.object(monitor, 'SAMPLER', script):
+                monitor.sample(directory)
+            self.assertNotIn('SECRET', (directory / monitor.REPORT_FILENAME).read_text())
+            self.assertIn('sample_exit=1', (directory / 'monitor-status.log').read_text())
 
 
 if __name__ == '__main__':

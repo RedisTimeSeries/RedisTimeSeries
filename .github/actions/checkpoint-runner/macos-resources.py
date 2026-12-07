@@ -41,11 +41,13 @@ def process_summary(output):
 def snapshot():
     print('RUNNER_DIAGNOSTICS', datetime.datetime.now(datetime.timezone.utc).isoformat(), flush=True)
     workspace = Path(os.environ.get('GITHUB_WORKSPACE', '.'))
+    print("probe_begin=workspace_disk", flush=True)
     disk = shutil.disk_usage(workspace)
     print(f'workspace_disk_free_mib={disk.free // (1024 ** 2)}', flush=True)
     if disk.free / disk.total < 0.05:
         print('::warning::Runner workspace disk has less than 5% free', flush=True)
 
+    print("probe_begin=test_progress", flush=True)
     report_test_progress(workspace)
 
     for command in [['/usr/bin/vm_stat'], ['/usr/sbin/sysctl', 'vm.swapusage'],
@@ -56,6 +58,7 @@ def snapshot():
                      '--write-out', 'github_http_code=%{http_code} github_request_seconds=%{time_total}\n',
                      'https://github.com/'],
                     ['/bin/ps', '-axo', 'pid=,ppid=,%cpu=,rss=,comm=']]:
+        print("probe_begin=" + " ".join(command[:2]), flush=True)
         try:
             result = subprocess.run(command, capture_output=True, text=True, timeout=10)
             output = result.stdout
