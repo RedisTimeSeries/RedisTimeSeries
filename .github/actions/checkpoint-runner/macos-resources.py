@@ -8,6 +8,8 @@ from pathlib import Path
 import subprocess
 import time
 
+SYSCTL = '/usr/sbin/sysctl'
+
 
 def report_test_progress(workspace):
     try:
@@ -50,9 +52,9 @@ def snapshot():
     print("probe_begin=test_progress", flush=True)
     report_test_progress(workspace)
 
-    for command in [['/usr/bin/vm_stat'], ['/usr/sbin/sysctl', 'vm.swapusage'],
-                    ['/usr/sbin/sysctl', '-n', 'kern.memorystatus_vm_pressure_level'],
-                    ['/usr/sbin/sysctl', '-n', 'vm.loadavg'],
+    for command in [['/usr/bin/vm_stat'], [SYSCTL, 'vm.swapusage'],
+                    [SYSCTL, '-n', 'kern.memorystatus_vm_pressure_level'],
+                    [SYSCTL, '-n', 'vm.loadavg'],
                     ['/usr/bin/curl', '--silent', '--output', '/dev/null',
                      '--connect-timeout', '3', '--max-time', '5',
                      '--write-out', 'github_http_code=%{http_code} github_request_seconds=%{time_total}\n',
