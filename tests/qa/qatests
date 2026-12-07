@@ -54,9 +54,6 @@ RLEC_PLATFORMS = {
 
 RLEC_VER_ENVS = {
     # Older RS: keep legacy Ubuntu/RHEL OS nicks (incl. bionic); xenial/focal ages noted in reviews.
-    '6.0.8': ['xenial', 'bionic', 'focal', 'centos7'],
-    '6.0.12': ['xenial', 'bionic', 'focal', 'centos7'],
-    '6.0.20': ['xenial', 'bionic', 'focal', 'centos7'],
     '6.2.4': ['xenial', 'bionic', 'focal', 'centos7'],
     '6.2.8': ['xenial', 'bionic', 'focal', 'centos7', 'rocky8'],
     '6.2.10': ['xenial', 'bionic', 'focal', 'centos7', 'rocky8'],
