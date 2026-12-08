@@ -78,7 +78,7 @@ jobs:
           fi
 
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v6
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           aws-access-key-id: ${{ secrets.PERFORMANCE_EC2_ACCESS_KEY }}
           aws-secret-access-key: ${{ secrets.PERFORMANCE_EC2_SECRET_KEY }}
@@ -132,18 +132,24 @@ jobs:
           BENCHMARK_GLOB: ${{ inputs.benchmark_glob }}
           BENCHMARK_RUNNER_GROUP_M_ID: ${{ inputs.benchmark_runner_group_member_id }}
           BENCHMARK_RUNNER_GROUP_TOTAL: ${{ inputs.benchmark_runner_group_total }}
+          MODULE_PATH: ${{ inputs.module_path }}
+          REQUIRED_MODULE: ${{ inputs.required_module }}
+          BENCH_BRANCH: ${{ steps.bench_ref.outputs.branch }}
+          TRIGGERING_ENV: ${{ inputs.triggering_env }}
+          ALLOWED_ENVS: ${{ inputs.allowed_envs }}
+          ALLOWED_SETUPS: ${{ inputs.allowed_setups }}
         run: redisbench-admin run-remote
-              --module_path ../../${{ inputs.module_path }}
+              --module_path ../../$MODULE_PATH
               --github_actor ${{ github.triggering_actor }}
               --github_repo ${{ github.event.repository.name }}
               --github_org ${{ github.repository_owner }}
-              --required-module ${{ inputs.required_module }}
+              --required-module $REQUIRED_MODULE
               --github_sha ${{ steps.bench_ref.outputs.sha }}
-              --github_branch ${{ steps.bench_ref.outputs.branch }}
+              --github_branch $BENCH_BRANCH
               --upload_results_s3
-              --triggering_env ${{ inputs.triggering_env }}
-              --allowed-envs ${{ inputs.allowed_envs }}
-              --allowed-setups ${{ inputs.allowed_setups }}
+              --triggering_env $TRIGGERING_ENV
+              --allowed-envs $ALLOWED_ENVS
+              --allowed-setups $ALLOWED_SETUPS
               --push_results_redistimeseries
               --redistimeseries_host "${PERFORMANCE_RTS_HOST}"
               --redistimeseries_port "${PERFORMANCE_RTS_PORT}"
@@ -160,7 +166,7 @@ jobs:
           PERFORMANCE_WH_TOKEN: ${{ secrets.PERFORMANCE_WH_TOKEN }}
         run: redisbench-admin compare
               --defaults_filename ./tests/benchmarks/defaults.yml
-              --comparison-branch ${{ github.head_ref || github.ref_name }}
+              --comparison-branch ${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}
               --auto-approve
               --pull-request ${{ github.event.number }}
               --redistimeseries_host "${PERFORMANCE_RTS_HOST}"

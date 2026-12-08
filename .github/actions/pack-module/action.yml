@@ -14,6 +14,8 @@ runs:
   steps:
     - name: Pack module
       shell: bash
+      env:
+        INPUT_BETA_VERSION: ${{ inputs.beta-version }}
       run: |
         if command -v scl_source &> /dev/null
         then
@@ -24,7 +26,7 @@ runs:
         fi
         export PATH="$GITHUB_WORKSPACE/redis/src:$PATH"
         git config --global --add safe.directory $GITHUB_WORKSPACE
-        if [[ -n "${{ inputs.beta-version }}" ]]; then
-          export BETA_VERSION="${{ inputs.beta-version }}"
+        if [[ -n "$INPUT_BETA_VERSION" ]]; then
+          export BETA_VERSION="$INPUT_BETA_VERSION"
         fi
         make pack BRANCH=$TAG_OR_BRANCH SHOW=1
