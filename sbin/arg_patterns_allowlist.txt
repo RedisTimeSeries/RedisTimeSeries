@@ -196,6 +196,8 @@ format-s | src/libmr_commands.c | "Unexpected record type: %s",
 format-s | src/libmr_commands.c | "Unexpected record type: %s",
 format-s | src/parse_policies.c | "%s:%s:%s:%s;",
 format-s | src/parse_policies.c | "%s:%s:%s;",
+reply-cstring | src/reply.c | RedisModule_ReplyWithCString( ctx, AggTypeEnumToStringLowerCase(args->aggregationArgs.classes[i]->type));
+reply-cstring | src/reply.c | RedisModule_ReplyWithCString( ctx, AggTypeEnumToStringLowerCase(args->aggregationArgs.classes[i]->type));
 
 ## log or debug output of internal strings, never sent to clients
 format-s | src/endianconv.c | printf("%s\n", buf);
