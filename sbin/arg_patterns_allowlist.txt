@@ -1,0 +1,216 @@
+# Allowlist for sbin/check_arg_patterns.py (MOD-21794).
+#
+# Entry format: <pattern> | <file> | <source line, whitespace collapsed>
+# A "## " line gives the reason for the entries below it, up to the next "## " line.
+# Entries match by content, not line number, so moving code does not break the check;
+# editing an allowlisted line does, and the edited line needs a fresh look.
+#
+# The "pending" section is the starting baseline: argument parsing that the shared
+# argument helper (MOD-21794 item 2) replaces. Delete entries as that work lands.
+# Do not add new entries to it.
+
+## pending: command argument parsing and replies to move to the shared argument helper (MOD-21794 item 2)
+strcmp | src/consts.h | return strcmp(input_upper, str);
+format-s | src/indexer.c | #define KV_PREFIX KV_PREFIX_LITERAL "%s=%s"
+format-s | src/indexer.c | #define K_PREFIX K_PREFIX_LITERAL "%s"
+format-s | src/indexer.c | (*values)[i] = RedisModule_CreateStringPrintf(NULL, "%s", subToken);
+strcmp | src/libmr_integration.c | if (strcasecmp(key, limitLabels[i]) == 0) {
+strcmp | src/libmr_integration.c | if (strcasecmp(key, limitLabels[i]) == 0) {
+arg-index | src/module.c | const int is_debug = RMUtil_ArgExists("DEBUG", argv, argc, 1);
+strcmp | src/module.c | if (strcasecmp(str, subtypes[i].name) == 0) {
+arg-index | src/module.c | const int aggRel = RMUtil_ArgIndex("AGGREGATION", argv + rangeStart, argc - rangeStart);
+arg-index | src/module.c | if (RMUtil_ArgIndex("RETENTION", argv, argc) > 0) {
+arg-index | src/module.c | if (RMUtil_ArgIndex("CHUNK_SIZE", argv, argc) > 0) {
+arg-index | src/module.c | if (RMUtil_ArgIndex("DUPLICATE_POLICY", argv, argc) > 0) {
+arg-index | src/module.c | if (RMUtil_ArgIndex("LABELS", argv, argc) > 0) {
+arg-index | src/module.c | if (RMUtil_ArgIndex("IGNORE", argv, argc) > 0) {
+arg-index | src/module.c | int timestampLoc = RMUtil_ArgIndex("TIMESTAMP", argv + 3, argc - 3);
+arg-index | src/module.c | int labelsLoc = RMUtil_ArgIndex("LABELS", argv + 3, argc - 3);
+arg-index | src/module.c | RMUtil_ArgIndex("BLOCK", argv + READ_ARGV_FIRST_OPTION, argc - READ_ARGV_FIRST_OPTION) >= 0;
+arg-index | src/module.c | bool has_max_count = RMUtil_ArgIndex("MAX_COUNT",
+arg-index | src/query_language.c | int pos = RMUtil_ArgIndex("LABELS", argv, argc);
+arg-index | src/query_language.c | if (RMUtil_ArgIndex(arg_prefix, argv, argc) >= 0) {
+arg-index | src/query_language.c | if (RMUtil_ArgIndex(arg_prefix, argv, argc) != -1) {
+arg-index | src/query_language.c | int idx = RMUtil_ArgIndex("IGNORE", argv, argc);
+arg-index | src/query_language.c | if (RMUtil_ArgIndex("RETENTION", argv, argc) > 0 &&
+arg-index | src/query_language.c | int encoding_location = RMUtil_ArgIndex("ENCODING", argv, argc);
+strcmp | src/query_language.c | if (strcasecmp(encoding, UNCOMPRESSED_ARG_STR) == 0) {
+strcmp | src/query_language.c | } else if (strcasecmp(encoding, COMPRESSED_GORILLA_ARG_STR) == 0) {
+arg-index | src/query_language.c | if (RMUtil_ArgIndex(UNCOMPRESSED_ARG_STR, argv, argc) > 0) {
+arg-index | src/query_language.c | if (RMUtil_ArgIndex(COMPRESSED_GORILLA_ARG_STR, argv, argc) > 0) {
+arg-index | src/query_language.c | int bucketTS_offset = RMUtil_ArgIndex("BUCKETTIMESTAMP", argv, argc);
+strcmp | src/query_language.c | if (strcasecmp(bucketTSStr, "start") == 0 || strcasecmp(bucketTSStr, "-") == 0) {
+strcmp | src/query_language.c | } else if (strcasecmp(bucketTSStr, "end") == 0 || strcasecmp(bucketTSStr, "+") == 0) {
+strcmp | src/query_language.c | } else if (strcasecmp(bucketTSStr, "mid") == 0 || strcasecmp(bucketTSStr, "~") == 0) {
+arg-index | src/query_language.c | int offset = RMUtil_ArgIndex("AGGREGATION", argv, argc);
+arg-index | src/query_language.c | int empty_offset = RMUtil_ArgIndex("EMPTY", argv, argc);
+arg-index | src/query_language.c | int offset = RMUtil_ArgIndex("COUNT", argv, argc);
+arg-index | src/query_language.c | int reduce_offset = RMUtil_ArgIndex("REDUCE", argv, argc);
+arg-index | src/query_language.c | int agg_offset = RMUtil_ArgIndex("AGGREGATION", argv, argc);
+arg-index | src/query_language.c | offset = RMUtil_ArgIndex("COUNT", argv + agg_offset + 2, argc - agg_offset - 2);
+arg-index | src/query_language.c | offset = RMUtil_ArgIndex("COUNT", argv + reduce_offset + 2, argc - reduce_offset - 2);
+arg-index | src/query_language.c | int align_location = RMUtil_ArgIndex("ALIGN", argv, argc);
+strcmp | src/query_language.c | if (strcasecmp(aligment, "start") == 0 || strcasecmp(aligment, "-") == 0) {
+strcmp | src/query_language.c | } else if (strcasecmp(aligment, "end") == 0 || strcasecmp(aligment, "+") == 0) {
+arg-index | src/query_language.c | int offset = RMUtil_ArgIndex("FILTER_BY_VALUE", argv, argc);
+arg-index | src/query_language.c | int offset = RMUtil_ArgIndex("FILTER_BY_TS", argv, argc);
+arg-index | src/query_language.c | int offset = RMUtil_ArgIndex("LATEST", argv, argc);
+strcmp | src/query_language.c | if (strcmp(start, "-") == 0) {
+strcmp | src/query_language.c | if (strcmp(end, "+") == 0) {
+arg-index | src/query_language.c | const int limit_location = RMUtil_ArgIndex("SELECTED_LABELS", argv, argc);
+strcmp | src/query_language.c | if (strcasecmp(QUERY_TOKENS[j], c_str) == 0) {
+arg-index | src/query_language.c | int filter_location = RMUtil_ArgIndex("FILTER", argv, argc);
+arg-index | src/query_language.c | const int filter_location = RMUtil_ArgIndex("FILTER", argv, argc);
+arg-index | src/query_language.c | const int groupby_location = RMUtil_ArgIndex("GROUPBY", argv, argc);
+arg-index | src/query_language.c | const int excludeEmptyPos = RMUtil_ArgIndex("EXCLUDEEMPTY", argv, argc);
+arg-index | src/query_language.c | const int reduce_location = RMUtil_ArgIndex("REDUCE", argv, argc);
+strcmp | src/reply.c | if (strcasecmp(key, limitLabels[i]) == 0) {
+reply-cstring | src/reply.c | RedisModule_ReplyWithCString(ctx, limitLabels[i]);
+format-s | src/resultset.c | labels[0].key = RedisModule_CreateStringPrintf(NULL, "%s", labelKey);
+format-s | src/resultset.c | labels[0].value = RedisModule_CreateStringPrintf(NULL, "%s", labelValue);
+format-s | src/resultset.c | series_name_len = sprintf(series_name, "%s=%s", labelKey, group->labelValue);
+strcmp | src/tsdb.c | if (strcmp(currLabel, labelKey) == 0) {
+format-s | src/tsdb.c | "%s_%s_%" PRIu64 "_%" PRIu64,
+format-s | src/tsdb.c | "%s_%s_%" PRIu64,
+
+## module configuration (MODULE LOAD arguments and CONFIG SET values), not command arguments
+format-s | src/config.c | "%s is deprecated, please use the '%s' instead", \
+format-s | src/config.c | rts_staticCtx, REDISMODULE_LOGLEVEL_WARNING, "%s is deprecated.", deprecatedName); \
+format-s | src/config.c | "COMPACTION_POLICY %s\n"
+format-s | src/config.c | "ENCODING %s\n"
+format-s | src/config.c | "DUPLICATE_POLICY %s\n"
+format-s | src/config.c | "LIBMR_PROTOCOL %s\n"
+strcmp | src/config.c | if (!strcasecmp("ts-compaction-policy", name)) {
+strcmp | src/config.c | } else if (!strcasecmp("ts-duplicate-policy", name)) {
+strcmp | src/config.c | } else if (!strcasecmp("ts-encoding", name)) {
+strcmp | src/config.c | } else if (!strcasecmp("ts-libmr-protocol", name)) {
+strcmp | src/config.c | } else if (!strcasecmp("ts-ignore-max-val-diff", name)) {
+format-s | src/config.c | "Invalid value for `%s`. Value must be in the range [%f .. %f]",
+format-s | src/config.c | NULL, "Invalid duplicate policy: %s", RedisModule_StringPtrLen(value, NULL));
+strcmp | src/config.c | if (!strcasecmp(encoding, UNCOMPRESSED_ARG_STR)) {
+strcmp | src/config.c | } else if (!strcasecmp(encoding, COMPRESSED_GORILLA_ARG_STR)) {
+strcmp | src/config.c | if (!strcasecmp(protocol, LIBMR_PROTOCOL_GEARS_STR)) {
+strcmp | src/config.c | } else if (!strcasecmp(protocol, LIBMR_PROTOCOL_INTERNAL_STR)) {
+strcmp | src/config.c | if (!strcasecmp("ts-compaction-policy", name)) {
+strcmp | src/config.c | } else if (!strcasecmp("ts-duplicate-policy", name)) {
+strcmp | src/config.c | } else if (!strcasecmp("ts-ignore-max-val-diff", name)) {
+strcmp | src/config.c | } else if (!strcasecmp("ts-encoding", name)) {
+strcmp | src/config.c | } else if (!strcasecmp("ts-libmr-protocol", name)) {
+strcmp | src/config.c | if (!strcasecmp("ts-topology-events", name)) {
+strcmp | src/config.c | if (!strcasecmp("ts-topology-events", name)) {
+strcmp | src/config.c | if (!strcasecmp("ts-num-threads", name)) {
+strcmp | src/config.c | } else if (!strcasecmp("ts-retention-policy", name)) {
+strcmp | src/config.c | } else if (!strcasecmp("ts-chunk-size-bytes", name)) {
+strcmp | src/config.c | } else if (!strcasecmp("ts-ignore-max-time-diff", name)) {
+strcmp | src/config.c | if (!strcasecmp("ts-num-threads", name)) {
+strcmp | src/config.c | } else if (!strcasecmp("ts-retention-policy", name)) {
+strcmp | src/config.c | } else if (!strcasecmp("ts-chunk-size-bytes", name)) {
+strcmp | src/config.c | } else if (!strcasecmp("ts-ignore-max-time-diff", name)) {
+format-s | src/config.c | ctx, REDISMODULE_LOGLEVEL_WARNING, "Unable to parse argument after %s", argName);
+format-s | src/config.c | "Invalid value for %s. Must be between %d and %d",
+arg-index | src/config.c | if (argc > 1 && RMUtil_ArgIndex("COMPACTION_POLICY", argv, argc) >= 0) {
+arg-index | src/config.c | if (argc > 1 && RMUtil_ArgIndex("OSS_GLOBAL_PASSWORD", argv, argc) >= 0) {
+arg-index | src/config.c | if (argc > 1 && RMUtil_ArgIndex("global-password", argv, argc) >= 0) {
+arg-index | src/config.c | if (argc > 1 && RMUtil_ArgIndex("RETENTION_POLICY", argv, argc) >= 0) {
+arg-index | src/config.c | if (argc > 1 && (RMUtil_ArgIndex("ENCODING", argv, argc) >= 0 ||
+arg-index | src/config.c | RMUtil_ArgIndex("CHUNK_TYPE", argv, argc) >= 0)) {
+arg-index | src/config.c | if (RMUtil_ArgIndex("ENCODING", argv, argc) >= 0) {
+arg-index | src/config.c | if (RMUtil_ArgIndex("CHUNK_TYPE", argv, argc) >= 0) {
+arg-index | src/config.c | if (RMUtil_ArgIndex("CHUNK_TYPE", argv, argc) >= 0 &&
+arg-index | src/config.c | if (RMUtil_ArgIndex("ENCODING", argv, argc) >= 0 &&
+strcmp | src/config.c | if (strncmp(chunk_type_cstr, COMPRESSED_GORILLA_ARG_STR, len) == 0) {
+strcmp | src/config.c | } else if (strncmp(chunk_type_cstr, UNCOMPRESSED_ARG_STR, len) == 0) {
+format-s | src/config.c | "unknown series ENCODING type: %s\n",
+arg-index | src/config.c | if (argc > 1 && RMUtil_ArgIndex("ts-num-threads", argv, argc) >= 0) {
+arg-index | src/config.c | if (argc > 1 && RMUtil_ArgIndex("NUM_THREADS", argv, argc) >= 0) {
+arg-index | src/config.c | if (argc > 1 && RMUtil_ArgIndex("ts-topology-events", argv, argc) >= 0) {
+strcmp | src/config.c | if (!strcasecmp(topologyEvents_cstr, "yes")) {
+strcmp | src/config.c | } else if (!strcasecmp(topologyEvents_cstr, "no")) {
+format-s | src/config.c | "Invalid value for ts-topology-events, must be 'yes' or 'no': %s",
+arg-index | src/config.c | if (argc > 1 && RMUtil_ArgIndex("LIBMR_PROTOCOL", argv, argc) >= 0) {
+strcmp | src/config.c | if (!strcasecmp(protocol_cstr, LIBMR_PROTOCOL_INTERNAL_STR)) {
+strcmp | src/config.c | } else if (!strcasecmp(protocol_cstr, LIBMR_PROTOCOL_GEARS_STR)) {
+format-s | src/config.c | ctx, REDISMODULE_LOGLEVEL_WARNING, "unknown LIBMR_PROTOCOL: %s", protocol_cstr);
+arg-index | src/config.c | if (argc > 1 && RMUtil_ArgIndex("DEUBG_FORCE_RULE_DUMP", argv, argc) >= 0) {
+strcmp | src/config.c | if (!strcasecmp(forceSaveCrossRef_cstr, "enable")) {
+strcmp | src/config.c | } else if (!strcasecmp(forceSaveCrossRef_cstr, "disable")) {
+arg-index | src/config.c | if (argc > 1 && RMUtil_ArgIndex("DONT_ASSERT_ON_FAILIURE", argv, argc) >= 0) {
+strcmp | src/config.c | if (!strcasecmp(dontAssertOnFailiure_cstr, "enable")) {
+strcmp | src/config.c | } else if (!strcasecmp(dontAssertOnFailiure_cstr, "disable")) {
+arg-index | src/config.c | if (argc > 1 && RMUtil_ArgIndex("IGNORE_MAX_TIME_DIFF", argv, argc) >= 0) {
+arg-index | src/config.c | if (argc > 1 && RMUtil_ArgIndex("IGNORE_MAX_VAL_DIFF", argv, argc) >= 0) {
+
+## whole-token compare: the length is checked first, so no prefix match and no NUL truncation
+strcmp | src/common.h | return len == strlen(s2) && strncmp(s1Str, s2, len) == 0;
+strcmp | src/compaction.c | if (strncmp(agg_type_lower, "min", len) == 0)
+strcmp | src/compaction.c | if (strncmp(agg_type_lower, "max", len) == 0)
+strcmp | src/compaction.c | if (strncmp(agg_type_lower, "sum", len) == 0)
+strcmp | src/compaction.c | if (strncmp(agg_type_lower, "avg", len) == 0)
+strcmp | src/compaction.c | if (strncmp(agg_type_lower, "twa", len) == 0)
+strcmp | src/compaction.c | if (strncmp(agg_type_lower, "last", len) == 0)
+strcmp | src/compaction.c | if (strncmp(agg_type_lower, "count", len) == 0)
+strcmp | src/compaction.c | if (strncmp(agg_type_lower, "range", len) == 0)
+strcmp | src/compaction.c | if (strncmp(agg_type_lower, "first", len) == 0)
+strcmp | src/compaction.c | if (strncmp(agg_type_lower, "std.p", len) == 0)
+strcmp | src/compaction.c | if (strncmp(agg_type_lower, "std.s", len) == 0)
+strcmp | src/compaction.c | if (strncmp(agg_type_lower, "var.p", len) == 0)
+strcmp | src/compaction.c | if (strncmp(agg_type_lower, "var.s", len) == 0)
+strcmp | src/compaction.c | if (strncmp(agg_type_lower, "countnan", len) == 0)
+strcmp | src/compaction.c | if (strncmp(agg_type_lower, "countall", len) == 0)
+strcmp | src/generic_chunk.c | if (strncasecmp(input, "min", len) == 0) {
+strcmp | src/generic_chunk.c | } else if (strncasecmp(input, "max", len) == 0) {
+strcmp | src/generic_chunk.c | } else if (strncasecmp(input, "sum", len) == 0) {
+strcmp | src/generic_chunk.c | if (strncasecmp(input, "last", len) == 0) {
+strcmp | src/generic_chunk.c | if (strncasecmp(input, "block", len) == 0) {
+strcmp | src/generic_chunk.c | } else if (strncasecmp(input, "first", len) == 0) {
+strcmp | src/module.h | if (len == 3 && strncasecmp(str, "nan", 3) == 0) {
+strcmp | src/module.h | if (len == 4 && (strncasecmp(str, "-nan", 4) == 0 || strncasecmp(str, "+nan", 4) == 0)) {
+
+## compares or formats server-internal strings (keyspace event names, LibMR errors, enum names), not user data
+strcmp | src/common.c | if (strcasecmp(event, "del") ==
+strcmp | src/common.c | strcasecmp(event, "type_changed") == 0 ||
+strcmp | src/common.c | strcasecmp(event, "expired") == 0 || strcasecmp(event, "evict") == 0 ||
+strcmp | src/common.c | strcasecmp(event, "evicted") == 0 || strcasecmp(event, "key_trimmed") == 0 ||
+strcmp | src/common.c | strcasecmp(event, "trimmed") == 0 // only on enterprise
+strcmp | src/common.c | if (strcasecmp(event, "restore") == 0) {
+strcmp | src/common.c | if (strcasecmp(event, "rename_from") == 0) { // include also renamenx
+strcmp | src/common.c | if (strcasecmp(event, "rename_to") == 0) { // include also renamenx
+strcmp | src/common.c | if (strcasecmp(event, "loaded") == 0) {
+format-s | src/libmr_commands.c | RedisModule_Log(rctx, REDISMODULE_LOGLEVEL_WARNING, "%s", execution_error);
+strcmp | src/libmr_commands.c | if (strcmp("execution max idle reached", execution_error) == 0)
+strcmp | src/libmr_commands.c | if (strcmp("cluster topology changed", execution_error) == 0)
+strcmp | src/libmr_commands.c | if (strncmp(err_msg, "NOPERM ", 7) == 0) {
+format-s | src/libmr_commands.c | snprintf(buf, sizeof(buf), "NOPERM Multi-keys command failed. %s", err_msg + 7);
+format-s | src/libmr_commands.c | snprintf(buf, sizeof(buf), "Multi-keys command failed. %s", err_msg);
+format-s | src/libmr_commands.c | "Unexpected record type: %s",
+format-s | src/libmr_commands.c | "Unexpected record type: %s",
+format-s | src/libmr_commands.c | "Unexpected record type: %s",
+format-s | src/libmr_commands.c | "Unexpected record type: %s",
+format-s | src/libmr_commands.c | "Unexpected record type: %s",
+format-s | src/libmr_commands.c | "Unexpected record type: %s",
+format-s | src/libmr_commands.c | "Unexpected record type: %s",
+format-s | src/parse_policies.c | "%s:%s:%s:%s;",
+format-s | src/parse_policies.c | "%s:%s:%s;",
+
+## log or debug output of internal strings, never sent to clients
+format-s | src/endianconv.c | printf("%s\n", buf);
+format-s | src/endianconv.c | printf("%s\n", buf);
+format-s | src/endianconv.c | printf("%s\n", buf);
+format-s | src/module.c | "%s",
+format-s | src/module.c | "%s",
+format-s | src/module.c | "%s",
+format-s | src/module.c | "Cluster topology change: flags=0x%" PRIx64 "%s%s%s%s",
+format-s | src/module.c | "RedisTimeSeries version %d, git_sha=%s",
+format-s | src/module.c | "Redis version found by RedisTimeSeries : %d.%d.%d - %s",
+format-s | src/module.c | RedisModule_Log(ctx, REDISMODULE_LOGLEVEL_NOTICE, "%s", "Subscribe to sharding events");
+format-s | src/module.c | RedisModule_Log(ctx, REDISMODULE_LOGLEVEL_NOTICE, "%s", "Subscribe to ASM events");
+format-s | src/module.c | ctx, REDISMODULE_LOGLEVEL_NOTICE, "%s", "Subscribe to topology changes events");
+format-s | src/tsdb.c | ctx, REDISMODULE_LOGLEVEL_VERBOSE, "%s", "Failed to retrieve downsample series");
+format-s | src/tsdb.c | "%s",
+format-s | src/tsdb.c | "%s",
+format-s | src/tsdb.c | ctx, REDISMODULE_LOGLEVEL_VERBOSE, "%s", "Failed to retrieve downsample series");
+format-s | src/tsdb.c | ctx, REDISMODULE_LOGLEVEL_VERBOSE, "%s", "Failed to retrieve downsample series");
+format-s | src/tsdb.c | "%s",
+format-s | src/tsdb.c | "%s",
+format-s | src/tsdb.c | "%s",
+format-s | src/tsdb.c | "%s",
