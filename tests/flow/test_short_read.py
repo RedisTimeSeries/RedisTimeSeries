@@ -8,7 +8,6 @@ import shutil
 import subprocess
 import tempfile
 import zipfile
-from RLTest import Defaults
 from includes import Env
 import shutil
 import platform
@@ -25,7 +24,6 @@ if OS == 'macos':
 import time
 
 # Defaults.decode_responses = True
-Defaults.no_log = True
 
 CREATE_LOCAL_RDB_TARGET_DIR = '/tmp/test'
 BASE_RDBS_URL = 'http://redismodules.s3.amazonaws.com/redistimeseries/rdbs/'
@@ -355,10 +353,10 @@ class Debug:
         env.debugPrint(name + ': %d out of %d \n%s' % (self.dbg_ndx, total_len, self.dbg_str))
 
 def test_ShortRead():
-    env = Env(decodeResponses=True)
+    # noLog only for this env; a module-level Defaults.no_log silenced every test's shard logs (MOD-20655).
+    env = Env(decodeResponses=True, noLog=True)
     env.skipOnCluster()
     env.skipOnSlave() # There can't be 2 rdb save at the same time
-    env.skipOnVersionSmaller("6.2.0")
     skip_on_rlec()
 
     if env.env.endswith('existing-env') and os.environ.get('CI'):
