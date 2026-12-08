@@ -26,6 +26,9 @@ runs:
   steps:
     - name: Configure AWS credentials and upload artifcats # todo - use aws role instead
       shell: bash
+      env:
+        INPUT_BETA_VERSION: ${{ inputs.beta-version }}
+        INPUT_GITHUB_REF: ${{ inputs.github-ref }}
       run: |
           echo ::group::install aws cli
           python3 -m venv .aws-cli-venv && source .aws-cli-venv/bin/activate &&
@@ -59,9 +62,9 @@ runs:
           echo ::endgroup::
           
           echo ::group::upload production release
-            REF="${{ inputs.github-ref }}"
+            REF="$INPUT_GITHUB_REF"
             PATTERN="refs/tags/v[0-9]+.*"
-            if [[ -z "${{ inputs.beta-version }}" && $REF =~ $PATTERN ]]; then
+            if [[ -z "$INPUT_BETA_VERSION" && $REF =~ $PATTERN ]]; then
               echo "This is a tagged build"
               RELEASE=1 SHOW=1 VERBOSE=1 ./sbin/upload-artifacts
             fi
@@ -69,8 +72,8 @@ runs:
           
           echo ::group::upload to beta folder with version
             # Use provided beta version if available
-            if [[ -n "${{ inputs.beta-version }}" ]]; then
-              BETA_VERSION="${{ inputs.beta-version }}"
+            if [[ -n "$INPUT_BETA_VERSION" ]]; then
+              BETA_VERSION="$INPUT_BETA_VERSION"
               echo "Using provided beta version: ${BETA_VERSION}"
               
               # Upload to beta folder
