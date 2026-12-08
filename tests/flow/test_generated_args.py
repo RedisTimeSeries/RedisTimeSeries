@@ -86,7 +86,9 @@ def _flags(cmd):
 
     def visit(args, in_optional_oneof):
         for arg in args:
-            flag = arg['type'] == 'pure-token' or ('token' not in arg and arg['name'].isupper())
+            # A group named in capitals (TS.READ's BLOCK ms min_count) takes values, so it is no flag.
+            flag = arg['type'] == 'pure-token' or ('token' not in arg and arg['name'].isupper()
+                                                   and not arg.get('arguments'))
             if flag and (arg.get('optional') or in_optional_oneof):
                 out.add(arg.get('token', arg['name']).upper())
             bare = arg['type'] == 'oneof' and arg.get('optional', False) and 'token' not in arg
