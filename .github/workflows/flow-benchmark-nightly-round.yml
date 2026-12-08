@@ -42,7 +42,7 @@ jobs:
         run: tar -xzf nightly-bundle.tar.gz
 
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v6
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           aws-access-key-id: ${{ secrets.PERFORMANCE_EC2_ACCESS_KEY }}
           aws-secret-access-key: ${{ secrets.PERFORMANCE_EC2_SECRET_KEY }}
@@ -55,13 +55,16 @@ jobs:
             --query SecretString --output text > "$RUNNER_TEMP/benchmark.pem"
 
       - name: Provision a dedicated AWS topology for this shard
+        # Terraform gets 90 minutes plus 10 minutes to stop before this hard cutoff.
+        timeout-minutes: 105
         run: |
           python tests/benchmarks/compare_aws.py provision \
             --state "$RUNNER_TEMP/benchmark-aws.json" \
             --benchmarks-dir nightly-bundle/master/tests/benchmarks --shard ${{ matrix.shard }}
 
       - name: Compare assigned full workloads on AWS
-        timeout-minutes: 300
+        # Leave 15 minutes for setup and cleanup after the 105-minute provisioning step.
+        timeout-minutes: 240
         run: |
           python tests/benchmarks/compare_aws.py run \
             --state "$RUNNER_TEMP/benchmark-aws.json" \
