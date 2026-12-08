@@ -94,7 +94,8 @@ def _flags(cmd):
             bare = arg['type'] == 'oneof' and arg.get('optional', False) and 'token' not in arg
             visit(arg.get('arguments', []), bare)
     visit(COMMANDS[cmd].get('arguments', []), False)
-    return out
+    # commands.json types BUCKETTIMESTAMP as a pure token, but it takes a value.
+    return out - {'BUCKETTIMESTAMP'}
 
 
 KEYWORDS = sorted(set().union(*map(_keywords, COMMANDS)))
@@ -232,7 +233,8 @@ def _alt(words):
 # match a failure: a rule that matches nothing is fixed and must be deleted. The rules list
 # commands and keywords explicitly, so a new command or keyword with the same bug still fails.
 KNOWN_FAILURES = [
-    (rf"variant: {_alt(_RANGES)} [-+] -> '[-+]\\x00x' accepted", 'MOD-21749: NUL-suffixed - and + range bounds'),
+    (rf"variant: {_alt(_RANGES)} [-+]( after (?!BUCKETTIMESTAMP)\S+)? -> '[-+]\\x00x' accepted",
+     'MOD-21749: NUL-suffixed - and + range bounds'),
     (r"variant: TS\.(CREATE|ADD|INCRBY|DECRBY) (UN)?COMPRESSED -> '(UN)?COMPRESSED\\x00x' accepted wrote",
      'MOD-21749: NUL-suffixed ENCODING value'),
     (r'label: TS\.(CREATE|ALTER|ADD|INCRBY|DECRBY) LABELS ', 'MOD-21792: a label named like an option sets that option'),
@@ -253,8 +255,8 @@ KNOWN_FAILURES = [
      'MOD-22015: BUCKETTIMESTAMP and EMPTY without AGGREGATION are ignored, ALIGN is rejected'),
     # No ticket of their own yet; the shared argument parser (MOD-21794 item 2) fixes them.
     (rf"variant: {_alt(_RANGES)} 20 -> '20\\x00x' accepted", 'MOD-21794: a bad FILTER_BY_TS value ends the list and is ignored'),
-    (r"variant: TS\.N?REVRANGE (start|end|mid|~) -> '(start|end|mid|~)\\x00x' accepted",
-     'MOD-21794: NUL-suffixed BUCKETTIMESTAMP value'),
+    (r"variant: TS\.[MN]?(REV)?RANGE ([-+] after BUCKETTIMESTAMP|start|end|mid|~) -> '([-+]|start|end|mid|~)\\x00x'"
+     r" accepted", 'MOD-21794: NUL-suffixed BUCKETTIMESTAMP value'),
     (r"variant: TS\.QUERYLABELS (LABELS|VALUES) -> '(LABELS|VALUES)\\x00x' accepted",
      'MOD-21794: NUL-suffixed QUERYLABELS subcommand'),
 ]
@@ -370,8 +372,13 @@ class testGeneratedArgs:
         self._check(failures, prefix)
 
     def test_keyword_variants(self):
-        self._mutations('variant:', lambda argv: ((f'{token} -> {bad!r}', argv[:pos] + [bad] + argv[pos + 1:])
-                                                  for pos, token in enumerate(argv[1:], 1) for bad in _variants(token)))
+        # A token that appears twice (TS.RANGE - ... BUCKETTIMESTAMP -) is named with the token before it.
+        def variants(argv):
+            for pos, token in enumerate(argv[1:], 1):
+                where = f'{token} after {argv[pos - 1]}' if argv.count(token) > 1 else token
+                for bad in _variants(token):
+                    yield f'{where} -> {bad!r}', argv[:pos] + [bad] + argv[pos + 1:]
+        self._mutations('variant:', variants)
 
     def test_dropped_tokens(self):
         self._mutations('drop:', _drops)
