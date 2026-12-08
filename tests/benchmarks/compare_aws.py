@@ -118,15 +118,18 @@ def run_one(spec, module, directory, datasets, inventory, key, remote_config):
     module_alias.symlink_to(module.resolve())
     remote_module = '/tmp/' + module_alias.name
     config = yaml.safe_load(spec.read_text())
+    single_client = os.environ['CLIENT_MODE'] == 'single'
     client = config['clientconfig']
     if spec.name.startswith('scaling-ts_mget_'):
         assert '-c 32 -t 1' in client['arguments']
-        client['arguments'] = client['arguments'].replace('-c 32 -t 1', '-c 1 -t 1')
+        if single_client:
+            client['arguments'] = client['arguments'].replace('-c 32 -t 1', '-c 1 -t 1')
     else:
         params = next(e['parameters'] for e in client if 'parameters' in e)
         workers = next(e for e in params if 'workers' in e)
         assert workers['workers'] == 64
-        workers['workers'] = 1
+        if single_client:
+            workers['workers'] = 1
     config.pop('kpis', None)  # Relative comparison, not the historical AWS floors.
     config['remote'] = remote_config
     config['setups'] = ['oss-standalone']

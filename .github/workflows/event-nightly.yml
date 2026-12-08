@@ -1,5 +1,15 @@
 name: Same-binary AWS nightly control
-on: workflow_dispatch
+run-name: Same-binary AWS control (${{ inputs.clients }})
+on:
+  workflow_dispatch:
+    inputs:
+      clients:
+        description: Client concurrency for both sides
+        type: choice
+        options: [single, master]
+        default: single
+env:
+  CLIENT_MODE: ${{ inputs.clients }}
 permissions:
   contents: read
   actions: read
