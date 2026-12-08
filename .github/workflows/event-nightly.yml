@@ -50,7 +50,7 @@ jobs:
           assert hashlib.sha256(binary).hexdigest() == plan['modules']['master']
           plan['modules']['baseline'] = plan['modules']['master']
           plan['revisions']['baseline'] = plan['revisions']['master']
-          workloads = ['ts_mrange_tsbs_alike_cpu-max-all-1.yml']
+          workloads = ['scaling-ts_mget_100K-series-tsbs-devops.yml', 'tsbs-scale100-double-groupby-all.yml']
           plan['shards'] = [workloads]
           planfile.write_text(json.dumps(plan))
           PYTHON

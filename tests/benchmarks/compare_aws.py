@@ -118,6 +118,16 @@ def run_one(spec, module, directory, datasets, inventory, key, remote_config):
     module_alias.symlink_to(module.resolve())
     remote_module = '/tmp/' + module_alias.name
     config = yaml.safe_load(spec.read_text())
+    if directory.name == 'master':
+        client = config['clientconfig']
+        if spec.name.startswith('scaling-ts_mget_'):
+            assert '-c 32 -t 1' in client['arguments']
+            client['arguments'] = client['arguments'].replace('-c 32 -t 1', '-c 1 -t 1')
+        else:
+            params = next(e['parameters'] for e in client if 'parameters' in e)
+            workers = next(e for e in params if 'workers' in e)
+            assert workers['workers'] == 64
+            workers['workers'] = 1
     config.pop('kpis', None)  # Relative comparison, not the historical AWS floors.
     config['remote'] = remote_config
     config['setups'] = ['oss-standalone']
@@ -142,7 +152,7 @@ def run_one(spec, module, directory, datasets, inventory, key, remote_config):
     env = dict(os.environ, BENCHMARK_REPETITIONS='1', BENCHMARK_RUNNER_GROUP_M_ID='1',
                BENCHMARK_RUNNER_GROUP_TOTAL='1', PUSH_RTS='0', PUSH_S3='',
                PROFILE='0', SKIP_DB_SETUP='0', SKIP_REDIS_SPIN='0',
-               MRANGE_INVENTORY=json.dumps(inventory), MRANGE_KEY=str(key),
+               MRANGE_INVENTORY=json.dumps(inventory), MRANGE_KEY=str(key), PROFILE_OP='ts.mget' if spec.name.startswith('scaling-') else 'ts.mrange',
                BENCHMARK_CLIENT_CPUS=inventory['client_cpulist'])
     cli = f"redis-cli -p {int(inventory['port'])}"
     try:
@@ -220,24 +230,6 @@ def compare(args):
             raise ValueError('Redis version changed during comparison')
         return value
 
-    spec, = specs
-    if spec.name != 'ts_mrange_tsbs_alike_cpu-max-all-1.yml':
-        raise ValueError('Expected the single MRANGE workload')
-    config = yaml.safe_load(spec.read_text())
-    params = next(entry['parameters'] for entry in config['clientconfig'] if 'parameters' in entry)
-    def set_size(count):
-        for entry in params:
-            for name, value in [('clients', 1), ('threads', 1), ('pipeline', 1), ('requests', count)]:
-                if name in entry:
-                    entry[name] = value
-        spec.write_text(yaml.safe_dump(config, sort_keys=False))
-
-    set_size(625)
-    pilot = run(spec, modules['master'], output / 'calibration')
-    count = round(60 * pilot['ops_per_sec'])
-    print(f"Calibration: 625 requests at {pilot['ops_per_sec']} requests/s; measuring {count} per run", flush=True)
-    (output / 'calibration.json').write_text(json.dumps(dict(pilot=pilot, requests=count)))
-    set_size(count)
     return run_pairs(specs, modules, output, run, results,
                      max_retries=args.max_retries, abort_on=(RemoteResetError,), fixed_pairs=args.pairs)
 
@@ -277,39 +269,43 @@ def run_remote_runner():
 
     from concurrent.futures import ThreadPoolExecutor
     from redisbench_admin.run_remote import remote_client
-    original_exec = remote_client.execute_remote_commands
-    def instrument(ip, user, keyfile, commands, *args, **kwargs):
-        if not any('TS.MRANGE' in c and 'redis-benchmark' in c for c in commands):
-            return original_exec(ip, user, keyfile, commands, *args, **kwargs)
+    original_run = remote_client.run_remote_benchmark
+    def instrument(ip, user, keyfile, remote_results, local_results, commands, *args, **kwargs):
+        if not any('TS.MGET' in command or 'tsbs_run_queries_redistimeseries' in command for command in commands):
+            return original_run(ip, user, keyfile, remote_results, local_results, commands, *args, **kwargs)
         inv = json.loads(os.environ['MRANGE_INVENTORY'])
         script = Path(__file__).with_name('mrange_snapshot.py').read_text()
-        def sample(role):
-            command = 'sudo -n python3 -c ' + shlex.quote(script) + ' ' + shlex.join([role, str(inv['port']), inv[role+'_cpulist']])
-            data, = remote_commands(inv, keyfile, [command], role+'_public_ip')
-            return json.loads(data)
-        def both():
-            with ThreadPoolExecutor(2) as pool:
-                return dict(zip(('server','client'), pool.map(sample, ('server','client'))))
-        start_server = """set -e
-pid=$(redis-cli --raw INFO server | sed -n 's/^process_id://p' | tr -d '[:space:]')
-perf=$(cat /tmp/mrange-perf-path)
-nohup "$perf" record -e cpu-clock -F 99 --call-graph fp -p "$pid" -o /tmp/mrange-server-perf.data </dev/null >/tmp/mrange-server-perf.log 2>&1 &
-echo $! >/tmp/mrange-server-perf.pid
-"""
-        remote_commands(inv, keyfile, ['sudo -n bash -c ' + shlex.quote(start_server)])
-        before = both()
-        measured = [c.replace('redis-benchmark ', 'sudo -n python3 /tmp/mrange_client.py "$(command -v redis-benchmark)" ', 1) for c in commands]
-        result = original_exec(ip, user, keyfile, measured, *args, **kwargs)
-        after = both()
-        remote_commands(inv, keyfile, ['sudo -n kill -INT "$(cat /tmp/mrange-server-perf.pid)"'])
-        from redisbench_admin.utils.remote import connect_remote_ssh
-        archive, = remote_commands(inv, keyfile, ['cat /tmp/mrange-profile-path'], 'client_public_ip')
-        with connect_remote_ssh(22, keyfile, ip, user) as ssh, ssh.open_sftp() as sftp:
-            sftp.get(archive.strip(), 'profile.tar.gz')
-        waits, = remote_commands(inv, keyfile, ['cat /tmp/mrange-client-wait.json'], 'client_public_ip')
-        Path('probe.txt').write_text(json.dumps(dict(before=before, after=after, client_threads=json.loads(waits))))
+        def shell(role, cmd):
+            output, = remote_commands(inv, keyfile, ['sudo -n bash -c ' + shlex.quote(cmd)], role+'_public_ip')
+            return output
+        def start(role):
+            cpus = inv[role+'_cpulist']
+            selector = '-a -C ' + shlex.quote(cpus)
+            if role == 'server':
+                selector = '-p "$(redis-cli -p ' + str(inv['port']) + ' --raw INFO server | sed -n \'s/^process_id://p\' | tr -d \'[:space:]\')"'
+            shell(role, 'set -e; perf=$(cat /tmp/mrange-perf-path); nohup "$perf" record -e cpu-clock -F 99 '
+                  + selector + ' -o /tmp/comparison.data </dev/null >/tmp/comparison-perf.log 2>&1 & echo $! >/tmp/comparison.pid')
+        def snapshot(role):
+            return json.loads(shell(role, 'python3 -c ' + shlex.quote(script) + ' ' + shlex.join(
+                [role, str(inv['port']), inv[role+'_cpulist'], os.environ['PROFILE_OP']])))
+        def stop(role):
+            report = shell(role, 'set -e; pid=$(cat /tmp/comparison.pid); kill -INT "$pid"; '
+                           'for i in {1..100}; do test -e /proc/$pid && sleep .05 || break; done; '
+                           '"$(cat /tmp/mrange-perf-path)" report --stdio --percent-limit 0.5 '
+                           '--sort comm,dso,symbol -i /tmp/comparison.data')
+            Path('perf-'+role+'.txt').write_text(report)
+        roles = ('server','client')
+        with ThreadPoolExecutor(2) as pool:
+            list(pool.map(start, roles))
+            before = dict(zip(roles, pool.map(snapshot, roles)))
+            try:
+                result = original_run(ip, user, keyfile, remote_results, local_results, commands, *args, **kwargs)
+            finally:
+                after = dict(zip(roles, pool.map(snapshot, roles)))
+                Path('probe.txt').write_text(json.dumps(dict(before=before, after=after)))
+                list(pool.map(stop, roles))
         return result
-    remote_client.execute_remote_commands = instrument
+    remote_client.run_remote_benchmark = instrument
     original = common.prepare_tsbs_benchmark_command
     def pinned_command(*args, **kwargs):
         command, _ = original(*args, **kwargs)

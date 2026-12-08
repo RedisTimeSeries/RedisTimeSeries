@@ -4,7 +4,7 @@ import subprocess
 import sys
 import time
 
-role, port, cpus = sys.argv[1:]
+role, port, cpus, operation = sys.argv[1:]
 proc = Path('/proc')
 def cli(*args):
     return subprocess.check_output(['redis-cli', '-p', port, '--raw', *args], universal_newlines=True)
@@ -21,7 +21,7 @@ for c in cpus.split(','):
     out['cores'][c] = dict(wait_ns=int(sched[-2]), runtime_ns=int(sched[-3]), steal_ticks=int(times[7]))
 if role == 'server':
     stats = cli('INFO','commandstats')
-    line = next((s.split(':',1)[1] for s in stats.splitlines() if s.lower().startswith('cmdstat_ts.mrange:')), '')
+    line = next((s.split(':',1)[1] for s in stats.splitlines() if s.lower().startswith('cmdstat_'+operation+':')), '')
     out['command'] = dict(x.split('=') for x in line.split(',') if x)
     pid = next(s.split(':')[1] for s in cli('INFO','server').splitlines() if s.startswith('process_id:'))
     out['redis_main_wait_ns'] = int((proc/pid/'schedstat').read_text().split()[1])
