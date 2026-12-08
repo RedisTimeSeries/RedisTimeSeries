@@ -1,10 +1,14 @@
 """Argument-handling tests generated from commands.json (MOD-21794).
 
-The per-ticket regression tests pin single cases. These cover three bug classes for every
+The per-ticket regression tests pin single cases. These cover four bug classes for every
 command and keyword that commands.json documents:
 
 * Keyword variants. A misspelled, truncated, extended, empty or NUL-suffixed keyword, and a
   NUL-suffixed number, must return an error and leave the keyspace unchanged.
+* Dropped tokens. Leaving out one token, other than an optional flag, must return an error
+  and leave the keyspace unchanged, so an incomplete pair list or a keyword without its value
+  is rejected. INVALID adds option conflicts and out-of-range numbers, which commands.json
+  cannot describe.
 * Keywords as data. Every keyword used as a label name or a label value must be stored as a
   label, must not change the series configuration, and must be selectable with
   SELECTED_LABELS.
@@ -75,6 +79,22 @@ def _followers(cmd, name):
     return out
 
 
+def _flags(cmd):
+    # Keywords that can be left out on their own: optional flags, and the choices of an optional
+    # oneof that has no keyword of its own ([WITHLABELS | SELECTED_LABELS ...], not ENCODING ...).
+    out = set()
+
+    def visit(args, in_optional_oneof):
+        for arg in args:
+            flag = arg['type'] == 'pure-token' or ('token' not in arg and arg['name'].isupper())
+            if flag and (arg.get('optional') or in_optional_oneof):
+                out.add(arg.get('token', arg['name']).upper())
+            bare = arg['type'] == 'oneof' and arg.get('optional', False) and 'token' not in arg
+            visit(arg.get('arguments', []), bare)
+    visit(COMMANDS[cmd].get('arguments', []), False)
+    return out
+
+
 KEYWORDS = sorted(set().union(*map(_keywords, COMMANDS)))
 LABEL_WRITERS = sorted(c for c, d in COMMANDS.items()
                        if any(a.get('token') == 'LABELS' and a['type'] == 'block' for a in d.get('arguments', [])))
@@ -135,6 +155,25 @@ EXAMPLES = [
     (SETUP, ['TS.QUERYINDEX', 'g=1']),
     (SETUP, ['TS.QUERYLABELS', 'LABELS', 'FILTER', 'g=1']),
     (SETUP, ['TS.QUERYLABELS', 'VALUES', 'g', 'FILTER', 'g=1']),
+]
+
+# (setup, command) pairs that must return an error and leave the keyspace unchanged: option
+# conflicts and out-of-range numbers.
+INVALID = [
+    *((SETUP, [c, '-', '+', 'WITHLABELS', 'SELECTED_LABELS', 'g', 'FILTER', 'g=1'])
+      for c in ('TS.MRANGE', 'TS.MREVRANGE')),
+    (SETUP, ['TS.MGET', 'WITHLABELS', 'SELECTED_LABELS', 'g', 'FILTER', 'g=1']),
+    (SETUP, ['TS.MRANGE', '-', '+', 'EXCLUDEEMPTY', 'FILTER', 'g=1', 'GROUPBY', 'g', 'REDUCE', 'max']),
+    *((SETUP, ['TS.RANGE', S, '-', '+', *opt]) for opt in (['ALIGN', 0], ['BUCKETTIMESTAMP', '-'], ['EMPTY'])),
+    (SETUP, ['TS.CREATERULE', S, S, 'AGGREGATION', 'avg', 10]),
+    *((SETUP, ['TS.CREATE', N, *opt]) for opt in (['RETENTION', -1], ['CHUNK_SIZE', 47], ['CHUNK_SIZE', 50],
+                                                  ['CHUNK_SIZE', 1048584])),
+    *((SETUP, ['TS.INCRBY', N, 1, 'IGNORE', *opt]) for opt in ([-1, 0], [0, -1])),
+    (SETUP, ['TS.ADD', S, -1, 1]),
+    (SETUP, ['TS.MADD', S, -1, 1]),
+    *((SETUP, ['TS.CREATERULE', S, D, 'AGGREGATION', 'avg', b]) for b in (0, -10)),
+    *((SETUP, ['TS.RANGE', S, '-', '+', *opt]) for opt in (['COUNT', -1], ['AGGREGATION', 'avg', 0])),
+    *((SETUP, ['TS.NRANGE', n, S, D, '-', '+']) for n in (0, 1, 3)),
 ]
 
 # A minimal command per label writer, for keyword-as-data and binary-data cases.
@@ -198,12 +237,20 @@ KNOWN_FAILURES = [
     (r'label: TS\.(MGET|MRANGE|MREVRANGE) SELECTED_LABELS ', 'MOD-21746: SELECTED_LABELS stops at any QUERY_TOKENS word'),
     (r'binary: TS\.(CREATE|ALTER|ADD|INCRBY|DECRBY) then TS\.(QUERYINDEX|MGET|MRANGE|MREVRANGE|QUERYLABELS) ',
      'MOD-21793: the label index and filter parsing truncate at NUL'),
+    (r'drop: TS\.(CREATE|ALTER|ADD|INCRBY|DECRBY) (g after LABELS|\d after g) accepted wrote$',
+     'MOD-21745: an incomplete label pair is dropped'),
     # No ticket of their own yet; the shared argument parser (MOD-21794 item 2) fixes them.
-    *((rf"variant: {re.escape(cmd)} {_alt(kws)} -> '[^']*' accepted", 'MOD-21794: unknown or misspelled tokens are ignored')
-      for cmd, kws in _OPTIONS.items()),
+    # A dropped keyword leaves its value behind as an unknown token.
+    *((rf"{prefix} {re.escape(cmd)} {_alt(kws)} {tail} accepted", 'MOD-21794: unknown or misspelled tokens are ignored')
+      for prefix, tail in (('variant:', "-> '[^']*'"), ('drop:', r'after \S+'))
+      for cmd, kws in _OPTIONS.items() if cmd != 'TS.INFO' or prefix == 'variant:'),  # DEBUG is a flag: no drop
     (rf"variant: {_alt(_RANGES)} 20 -> '20\\x00x' accepted", 'MOD-21794: a bad FILTER_BY_TS value ends the list and is ignored'),
     (r"variant: TS\.ADD (BLOCK|FIRST|LAST|MIN|MAX|SUM) -> '[^']*' accepted wrote",
      'MOD-21794: TS.ADD ignores an invalid ON_DUPLICATE policy when it creates the series'),
+    (r'drop: TS\.ADD (BLOCK|FIRST|LAST|MIN|MAX|SUM) after ON_DUPLICATE accepted wrote$',
+     'MOD-21794: TS.ADD ignores ON_DUPLICATE without a policy when it creates the series'),
+    (r'invalid: TS\.RANGE \{a\}s - \+ (BUCKETTIMESTAMP -|EMPTY) accepted$',
+     'MOD-21794: BUCKETTIMESTAMP and EMPTY without AGGREGATION are ignored, ALIGN is rejected'),
     (r"variant: TS\.N?REVRANGE (start|end|mid|~) -> '(start|end|mid|~)\\x00x' accepted",
      'MOD-21794: NUL-suffixed BUCKETTIMESTAMP value'),
     (r"variant: TS\.QUERYLABELS (LABELS|VALUES) -> '(LABELS|VALUES)\\x00x' accepted",
@@ -221,8 +268,35 @@ def _variants(token):
     return []
 
 
+def _is_key(token):
+    return isinstance(token, (str, bytes)) and token[:3] in ('{a}', b'{a}')
+
+
 def _keys(cmds):
-    return sorted({t for c in cmds for t in c if isinstance(t, (str, bytes)) and t[:3] in ('{a}', b'{a}')})
+    return sorted({t for c in cmds for t in c if _is_key(t)})
+
+
+# Drops that leave a valid command: the optional alignTimestamp, one FILTER_BY_TS timestamp,
+# and FILTER_BY_VALUE, whose two numbers then join the FILTER_BY_TS list.
+VALID_DROPS = re.compile(r'TS\.CREATERULE 0 after 10$|TS\.[MN]?(REV)?RANGE (10 after FILTER_BY_TS|20 after 10'
+                         r'|FILTER_BY_VALUE after 20)$')
+
+
+def _drops(argv):
+    # Each token after the last key, other than an optional flag, left out in turn. Tokens up
+    # to the last key stay, so every command still names only {a} keys and runs the same way
+    # on a cluster.
+    flags = _flags(argv[0])
+    first = max([i for i, t in enumerate(argv) if _is_key(t)], default=0) + 1
+    for pos in range(first, len(argv)):
+        what = f'{argv[pos]} after {argv[pos - 1]}'
+        flag = isinstance(argv[pos], str) and argv[pos].upper() in flags
+        if not flag and not VALID_DROPS.match(f'{argv[0]} {what}'):
+            yield what, argv[:pos] + argv[pos + 1:]
+
+
+def _outcome(err, changed):
+    return (' accepted' if not err else '') + (' wrote' if changed else '')
 
 
 class testGeneratedArgs:
@@ -272,7 +346,8 @@ class testGeneratedArgs:
         self.env.assertEqual(sorted(MINIMAL), LABEL_WRITERS)
         self.env.assertEqual(sorted(READERS), LABEL_READERS)
 
-    def test_keyword_variants(self):
+    def _mutations(self, prefix, mutate):
+        # Run every mutation of every example. Each must return an error and leave the keyspace unchanged.
         failures = set()
         for setup, argv in EXAMPLES:
             self._reset(setup)
@@ -283,16 +358,33 @@ class testGeneratedArgs:
             keys = _keys(setup + [argv])
             self._reset(setup)
             before = self._snapshot(keys)
-            for pos, token in enumerate(argv[1:], 1):
-                for bad in _variants(token):
-                    err, reply = self._run(argv[:pos] + [bad] + argv[pos + 1:])
-                    changed = self._snapshot(keys) != before
-                    if not err or changed:
-                        failures.add(f'variant: {argv[0]} {token} -> {bad!r}'
-                                     + (' accepted' if not err else '') + (' wrote' if changed else ''))
-                    if changed:
-                        self._reset(setup)
-        self._check(failures, 'variant:')
+            for what, bad in mutate(argv):
+                err, reply = self._run(bad)
+                changed = self._snapshot(keys) != before
+                if not err or changed:
+                    failures.add(f'{prefix} {argv[0]} {what}' + _outcome(err, changed))
+                if changed:
+                    self._reset(setup)
+        self._check(failures, prefix)
+
+    def test_keyword_variants(self):
+        self._mutations('variant:', lambda argv: ((f'{token} -> {bad!r}', argv[:pos] + [bad] + argv[pos + 1:])
+                                                  for pos, token in enumerate(argv[1:], 1) for bad in _variants(token)))
+
+    def test_dropped_tokens(self):
+        self._mutations('drop:', _drops)
+
+    def test_invalid_commands(self):
+        failures = set()
+        for setup, argv in INVALID:
+            keys = _keys(setup + [argv])
+            self._reset(setup)
+            before = self._snapshot(keys)
+            err, reply = self._run(argv)
+            changed = self._snapshot(keys) != before
+            if not err or changed:
+                failures.add(f'invalid: {" ".join(map(str, argv))}' + _outcome(err, changed))
+        self._check(failures, 'invalid:')
 
     def test_keywords_as_labels(self):
         failures = set()
