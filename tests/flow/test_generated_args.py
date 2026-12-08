@@ -239,18 +239,18 @@ KNOWN_FAILURES = [
      'MOD-21793: the label index and filter parsing truncate at NUL'),
     (r'drop: TS\.(CREATE|ALTER|ADD|INCRBY|DECRBY) (g after LABELS|\d after g) accepted wrote$',
      'MOD-21745: an incomplete label pair is dropped'),
-    # No ticket of their own yet; the shared argument parser (MOD-21794 item 2) fixes them.
     # A dropped keyword leaves its value behind as an unknown token.
-    *((rf"{prefix} {re.escape(cmd)} {_alt(kws)} {tail} accepted", 'MOD-21794: unknown or misspelled tokens are ignored')
+    *((rf"{prefix} {re.escape(cmd)} {_alt(kws)} {tail} accepted", 'MOD-22013: unknown or misspelled tokens are ignored')
       for prefix, tail in (('variant:', "-> '[^']*'"), ('drop:', r'after \S+'))
       for cmd, kws in _OPTIONS.items() if cmd != 'TS.INFO' or prefix == 'variant:'),  # DEBUG is a flag: no drop
-    (rf"variant: {_alt(_RANGES)} 20 -> '20\\x00x' accepted", 'MOD-21794: a bad FILTER_BY_TS value ends the list and is ignored'),
     (r"variant: TS\.ADD (BLOCK|FIRST|LAST|MIN|MAX|SUM) -> '[^']*' accepted wrote",
-     'MOD-21794: TS.ADD ignores an invalid ON_DUPLICATE policy when it creates the series'),
+     'MOD-22012: TS.ADD ignores an invalid ON_DUPLICATE policy when it creates the series'),
     (r'drop: TS\.ADD (BLOCK|FIRST|LAST|MIN|MAX|SUM) after ON_DUPLICATE accepted wrote$',
-     'MOD-21794: TS.ADD ignores ON_DUPLICATE without a policy when it creates the series'),
+     'MOD-22012: TS.ADD ignores ON_DUPLICATE without a policy when it creates the series'),
     (r'invalid: TS\.RANGE \{a\}s - \+ (BUCKETTIMESTAMP -|EMPTY) accepted$',
-     'MOD-21794: BUCKETTIMESTAMP and EMPTY without AGGREGATION are ignored, ALIGN is rejected'),
+     'MOD-22015: BUCKETTIMESTAMP and EMPTY without AGGREGATION are ignored, ALIGN is rejected'),
+    # No ticket of their own yet; the shared argument parser (MOD-21794 item 2) fixes them.
+    (rf"variant: {_alt(_RANGES)} 20 -> '20\\x00x' accepted", 'MOD-21794: a bad FILTER_BY_TS value ends the list and is ignored'),
     (r"variant: TS\.N?REVRANGE (start|end|mid|~) -> '(start|end|mid|~)\\x00x' accepted",
      'MOD-21794: NUL-suffixed BUCKETTIMESTAMP value'),
     (r"variant: TS\.QUERYLABELS (LABELS|VALUES) -> '(LABELS|VALUES)\\x00x' accepted",
