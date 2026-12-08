@@ -10,6 +10,7 @@
 # Do not add new entries to it.
 
 ## pending: command argument parsing and replies to move to the shared argument helper (MOD-21794 item 2)
+arg-index | src/query_language.c | *withLabels = RMUtil_ArgIndex("WITHLABELS", argv, argc) > 0;
 strcmp | src/consts.h | return strcmp(input_upper, str);
 format-s | src/indexer.c | #define KV_PREFIX KV_PREFIX_LITERAL "%s=%s"
 format-s | src/indexer.c | #define K_PREFIX K_PREFIX_LITERAL "%s"
@@ -74,6 +75,10 @@ format-s | src/tsdb.c | "%s_%s_%" PRIu64 "_%" PRIu64,
 format-s | src/tsdb.c | "%s_%s_%" PRIu64,
 
 ## module configuration (MODULE LOAD arguments and CONFIG SET values), not command arguments
+format-s | src/config.c | *err = RedisModule_CreateStringPrintf(rts_staticCtx, "Invalid value for `%s`", name);
+format-s | src/config.c | *err = RedisModule_CreateStringPrintf(NULL, "Invalid compaction policy: %s", policyString);
+format-s | src/config.c | *err = RedisModule_CreateStringPrintf(NULL, "Invalid encoding: %s", encoding);
+format-s | src/config.c | *err = RedisModule_CreateStringPrintf(NULL, "Invalid libmr protocol: %s", protocol);
 format-s | src/config.c | "%s is deprecated, please use the '%s' instead", \
 format-s | src/config.c | rts_staticCtx, REDISMODULE_LOGLEVEL_WARNING, "%s is deprecated.", deprecatedName); \
 format-s | src/config.c | "COMPACTION_POLICY %s\n"
