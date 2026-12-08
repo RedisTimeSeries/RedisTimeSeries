@@ -435,7 +435,8 @@ class testGeneratedArgs:
             yield f'{cmd} WITHLABELS', rows(run(*head, 'WITHLABELS', 'FILTER', by_value)), [[key, LABELS1]]
             yield (f'{cmd} SELECTED_LABELS', rows(run(*head, 'SELECTED_LABELS', LN, 'FILTER', by_value)),
                    [[key, [[LN, b'w']]]])
-        yield ('TS.MRANGE GROUPBY', rows(run('TS.MRANGE', '-', '+', 'FILTER', by_value, 'GROUPBY', 'n', 'REDUCE', 'max')),
+        yield ('TS.MRANGE GROUPBY', rows(run('TS.MRANGE', '-', '+', 'WITHLABELS', 'FILTER', by_value, 'GROUPBY', 'n',
+                                             'REDUCE', 'max')),
                [[by_value, [[b'n', LV], [b'__reducer__', b'max'], [b'__source__', key]]]])
         labels = run('TS.QUERYLABELS', 'LABELS', 'FILTER', by_value)
         yield 'TS.QUERYLABELS LABELS', labels if isinstance(labels, Exception) else sorted(labels), sorted([b'n', LN])
