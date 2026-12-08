@@ -178,9 +178,22 @@ jobs:
         if: inputs.diagnostics_only && matrix.os == 'macos-26-intel'
         working-directory: .github/actions/checkpoint-runner
         run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Install independent heartbeat client
+        if: inputs.diagnostics_only && matrix.os == 'macos-26-intel'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/diagnostic-aws"
+          "$RUNNER_TEMP/diagnostic-aws/bin/pip" install 'awscli==1.44.0'
       - name: Start off-runner resource checkpoints
         if: inputs.diagnostics_only && matrix.os == 'macos-26-intel'
         uses: ./.github/actions/checkpoint-runner
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: us-east-1
+          AWS_EC2_METADATA_DISABLED: 'true'
+          AWS_MAX_ATTEMPTS: '1'
+          AWS_CONFIG_FILE: /dev/null
+          AWS_SHARED_CREDENTIALS_FILE: /dev/null
       - name: Checkout Redis
         uses: actions/checkout@v5
         with:

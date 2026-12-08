@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Bounded host-health snapshots retained by the checkpoint action."""
 import datetime
+import json
+from liveness import collect
 import os
 import re
 import shutil
@@ -51,6 +53,7 @@ def snapshot():
 
     print("probe_begin=test_progress", flush=True)
     report_test_progress(workspace)
+    print('RUNNER_LIVENESS ' + json.dumps(collect()), flush=True)
 
     for command in [['/usr/bin/vm_stat'], [SYSCTL, 'vm.swapusage'],
                     [SYSCTL, '-n', 'kern.memorystatus_vm_pressure_level'],

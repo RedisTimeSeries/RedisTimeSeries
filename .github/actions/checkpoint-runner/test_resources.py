@@ -36,7 +36,7 @@ class ResourcesTests(unittest.TestCase):
         self.assertIn('--max-time', curl)
         self.assertTrue(any(command[0] == '/bin/ps' for command, _ in calls))
         self.assertTrue(any('TimeoutExpired' in str(call) for call in output.call_args_list))
-        self.assertTrue(all(kwargs['timeout'] == 10 for _, kwargs in calls))
+        self.assertTrue(all(kwargs['timeout'] in (5, 10) for _, kwargs in calls))
 
 
 if __name__ == '__main__':
