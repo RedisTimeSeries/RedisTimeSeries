@@ -23,7 +23,6 @@
 #include "rdb.h"
 #include "reply.h"
 #include "resultset.h"
-#include "short_read.h"
 #include "tsdb.h"
 #include "version.h"
 
@@ -2004,9 +2003,7 @@ static bool TSDB_read_try_reply(RedisModuleCtx *ctx, const ReadCtx *args, bool r
  * @param ctx Module context bound to the blocked client.
  */
 static void TSDB_read_account_blocked_time(RedisModuleCtx *ctx) {
-    if (CheckVersionForBlockedClientMeasureTime()) {
-        RedisModule_BlockedClientMeasureTimeEnd(RedisModule_GetBlockedClientHandle(ctx));
-    }
+    RedisModule_BlockedClientMeasureTimeEnd(RedisModule_GetBlockedClientHandle(ctx));
 }
 
 /**
@@ -2612,55 +2609,9 @@ static void ClusterTopologyChangeCallback(RedisModuleCtx *ctx,
     MR_UpdateClusterTopology();
 }
 
-void ReplicaBackupCallback(RedisModuleCtx *ctx,
-                           RedisModuleEvent eid,
-                           uint64_t subevent,
-                           void *data) {
-    REDISMODULE_NOT_USED(eid);
-    switch (subevent) {
-        case REDISMODULE_SUBEVENT_REPL_BACKUP_CREATE:
-            Backup_Globals();
-            break;
-        case REDISMODULE_SUBEVENT_REPL_BACKUP_RESTORE:
-            Restore_Globals();
-            break;
-        case REDISMODULE_SUBEVENT_REPL_BACKUP_DISCARD:
-            Discard_Globals_Backup();
-            break;
-    }
-}
-
-bool CheckVersionForBlockedClientMeasureTime() {
-    // Minimal versions: 6.2.0
-    if (RTS_currVersion.redisMajorVersion > 6)
-        return true;
-    if (RTS_currVersion.redisMajorVersion == 6 && RTS_currVersion.redisMinorVersion >= 2)
-        return true;
-    return false;
-}
-
-int CheckVersionForShortRead() {
-    // Minimal versions: 6.2.5
-    // (6.0.15 is not supporting the required event notification for modules)
-    if (RTS_currVersion.redisMajorVersion > 6)
-        return REDISMODULE_OK;
-    if (RTS_currVersion.redisMajorVersion == 6 && RTS_currVersion.redisMinorVersion > 2)
-        return REDISMODULE_OK;
-    if (RTS_currVersion.redisMajorVersion == 6 && RTS_currVersion.redisMinorVersion == 2 &&
-        RTS_currVersion.redisPatchVersion >= 5)
-        return REDISMODULE_OK;
-    return REDISMODULE_ERR;
-}
-
 void Initialize_RdbNotifications(RedisModuleCtx *ctx) {
-    if (CheckVersionForShortRead() == REDISMODULE_OK) {
-        int success = RedisModule_SubscribeToServerEvent(
-            ctx, RedisModuleEvent_ReplBackup, ReplicaBackupCallback);
-        RedisModule_Assert(success !=
-                           REDISMODULE_ERR); // should be supported in this redis version/release
-        RedisModule_SetModuleOptions(ctx, REDISMODULE_OPTIONS_HANDLE_IO_ERRORS);
-        RedisModule_Log(ctx, REDISMODULE_LOGLEVEL_NOTICE, "Enabled diskless replication");
-    }
+    RedisModule_SetModuleOptions(ctx, REDISMODULE_OPTIONS_HANDLE_IO_ERRORS);
+    RedisModule_Log(ctx, REDISMODULE_LOGLEVEL_NOTICE, "Enabled diskless replication");
 }
 
 __attribute__((weak)) int (*RedisModule_SetDataTypeExtensions)(

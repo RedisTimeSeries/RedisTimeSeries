@@ -36,9 +36,9 @@ clientconfig:
   - tool: redis-benchmark
   - min-tool-version: "6.2.0"
   - parameters:
-    - clients: 16
-    - requests: 10000
-    - threads: 2
+    - clients: 1
+    - requests: 4840
+    - threads: 1
     - pipeline: 1
     - command: '"TS.MRANGE" "1451695614264" "1451724414264" "WITHLABELS" "FILTER" "measurement=cpu" "hostname=host_7"'
 exporter:

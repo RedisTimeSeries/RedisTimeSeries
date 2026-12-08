@@ -1034,7 +1034,7 @@ int ReadDeprecatedLoadTimeConfig(RedisModuleCtx *ctx,
 RTS_RedisVersion RTS_currVersion;
 
 RTS_RedisVersion RTS_minSupportedVersion = {
-    .redisMajorVersion = 6,
+    .redisMajorVersion = 7,
     .redisMinorVersion = 0,
     .redisPatchVersion = 0,
 };
