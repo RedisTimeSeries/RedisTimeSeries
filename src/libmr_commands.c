@@ -96,7 +96,9 @@ static void *collect_node_results(ExecutionCtx *eCtx, RedisModuleCtx *ctx) {
         return NULL;
 
     size_t len = MR_ExecutionCtxGetResultsLen(eCtx);
-    if (len == 0) {
+    if (len == 0 || len % MR_ClusterGetSize() != 0) {
+        // Each node should return the same number of results because they were all ran the same
+        // internal commands
         RedisModule_Log(ctx, REDISMODULE_LOGLEVEL_WARNING, "Unexpected results from nodes");
         RedisModule_ReplyWithError(ctx, SLOT_RANGES_ERROR);
         return NULL;
@@ -112,7 +114,6 @@ static void *collect_node_results(ExecutionCtx *eCtx, RedisModuleCtx *ctx) {
     ARR(void *) nodesResults = array_new(void *, MR_ClusterGetSize());
     // We keep track of the type to ensure different nodes don't reply with different types.
     MRRecordType *nodesResultsType = NULL;
-    size_t slotRangesRecords = 0;
 
     for (size_t i = 0; i < len; i++) {
         Record *r = MR_ExecutionCtxGetResult(eCtx, i);
@@ -120,7 +121,6 @@ static void *collect_node_results(ExecutionCtx *eCtx, RedisModuleCtx *ctx) {
             RedisModuleSlotRangeArray *sra = ((SlotRangesRecord *)r)->slotRanges;
             for (size_t j = 0; j < sra->num_ranges; j++)
                 slotRanges = array_append(slotRanges, sra->ranges + j);
-            slotRangesRecords++;
             continue;
         }
 
@@ -145,15 +145,6 @@ static void *collect_node_results(ExecutionCtx *eCtx, RedisModuleCtx *ctx) {
                         REDISMODULE_LOGLEVEL_WARNING,
                         "Unexpected record type: %s",
                         r->recordType->type.type);
-        RedisModule_ReplyWithError(ctx, SLOT_RANGES_ERROR);
-        goto __error;
-    }
-
-    // Every node ran the same internal commands, so each node returns one slot-ranges record and
-    // one data record. Compare the two counts rather than using MR_ClusterGetSize(): the live
-    // cluster size can change (e.g. a node joins) after the execution completed (MOD-20654).
-    if (slotRangesRecords != array_len(nodesResults)) {
-        RedisModule_Log(ctx, REDISMODULE_LOGLEVEL_WARNING, "Unexpected results from nodes");
         RedisModule_ReplyWithError(ctx, SLOT_RANGES_ERROR);
         goto __error;
     }
