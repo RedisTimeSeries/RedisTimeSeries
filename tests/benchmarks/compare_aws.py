@@ -177,6 +177,7 @@ def run_one(spec, module, directory, datasets, inventory, key, remote_config):
             raise ValueError(f'Redis did not load the expected module: {remote_module}')
         if not checksum.split() or checksum.split()[0] != module_sha:
             raise ValueError(f'Remote module SHA256 does not match local build: {remote_module}')
+        measure_core_windows(directory, inventory, key, cli)
         measurements = {}
         raw = list(directory.glob('*.json'))
         if len(raw) != 1:
@@ -195,6 +196,40 @@ def run_one(spec, module, directory, datasets, inventory, key, remote_config):
             raise RemoteResetError(f'Cannot reset AWS Redis: {error}') from error
         finally:
             module_alias.unlink(missing_ok=True)
+
+
+def measure_core_windows(directory, inventory, key, cli):
+    # The same loaded Redis process serves every window. Only main-thread affinity changes.
+    cpus = inventory['server_cpulist'].split(',')
+    pid, = remote_commands(inventory, key, [cli + " --raw INFO server | sed -n 's/^process_id://p' | tr -d '[:space:]'"])
+    pid = int(pid)
+    command = shlex.join(['memtier_benchmark', '-s', inventory['server_private_ip'], '-p', str(inventory['port']),
+                          '-t', '1', '-c', '1', '--test-time', '12', '--hide-histogram',
+                          '--command', 'TS.MGET FILTER measurement=cpu fieldname=usage_nice'])
+    def snapshot():
+        info, = remote_commands(inventory, key, [cli + ' --raw INFO commandstats'])
+        return parse_info(info)['cmdstat_ts.mget']
+    order = cpus + cpus[::-1] if directory.name == 'baseline' else cpus[::-1] + cpus
+    windows = []
+    try:
+        for cpu in order:
+            before = snapshot()
+            start = ('set -e; taskset -pc ' + cpu + ' ' + str(pid) + '; perf=$(cat /tmp/mrange-perf-path); '
+                     'nohup "$perf" stat -x, -e task-clock,cycles,instructions,cache-references,cache-misses,'
+                     'cpu-migrations,context-switches -p ' + str(pid) +
+                     ' -o /tmp/mget-stat </dev/null >/tmp/mget-stat-log 2>&1 & echo $! > /tmp/mget-stat-pid')
+            remote_commands(inventory, key, ['sudo -n bash -c ' + shlex.quote(start)])
+            remote_commands(inventory, key, [command + ' >/tmp/mget-core-client.log 2>&1'], 'client_public_ip')
+            after = snapshot()
+            stop = ('kill -INT "$(cat /tmp/mget-stat-pid)" 2>/dev/null || true; sleep .3; '
+                    'cat /tmp/mget-stat /tmp/mget-stat-log')
+            counters, = remote_commands(inventory, key, ['sudo -n bash -c ' + shlex.quote(stop)])
+            calls = after['calls'] - before['calls']
+            assert calls > 0
+            windows.append(dict(cpu=cpu, calls=calls, us=(after['usec']-before['usec'])/calls, counters=counters))
+            (directory/'core-windows.txt').write_text(json.dumps(windows, indent=2))
+    finally:
+        remote_commands(inventory, key, ['sudo -n taskset -pc ' + inventory['server_cpulist'] + ' ' + str(pid)])
 
 
 def compare(args):
