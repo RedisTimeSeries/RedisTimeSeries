@@ -14,7 +14,7 @@ INTERVAL = 60
 LIFETIME = 6 * 3600 + 300
 
 
-def publish(aws, directory):
+def publish(directory):
     run = os.environ['GITHUB_RUN_ID']
     attempt = os.environ['GITHUB_RUN_ATTEMPT']
     if not run.isdigit() or not attempt.isdigit():
@@ -27,7 +27,7 @@ def publish(aws, directory):
     with tempfile.TemporaryDirectory(dir=directory) as temp:
         body = Path(temp) / 'heartbeat.json'
         body.write_text(json.dumps(record))
-        subprocess.run([aws, 's3api', 'put-object', '--bucket', 'redismodules',
+        subprocess.run([sys.executable, '-m', 'awscli', 's3api', 'put-object', '--bucket', 'redismodules',
                         '--key', key, '--body', str(body), '--content-type', 'application/json',
                         '--cli-connect-timeout', '5', '--cli-read-timeout', '10'],
                        check=True, timeout=20, stdout=subprocess.DEVNULL,
@@ -35,12 +35,12 @@ def publish(aws, directory):
     return key
 
 
-def run(aws, directory, baseline=False):
+def run(directory, baseline=False):
     deadline = time.monotonic() + LIFETIME
     while time.monotonic() < deadline:
         started = time.monotonic()
         try:
-            publish(aws, directory)
+            publish(directory)
             marker = 'heartbeat_success'
         except (OSError, subprocess.SubprocessError) as error:
             marker = 'heartbeat_failed=' + type(error).__name__
@@ -55,4 +55,4 @@ def run(aws, directory, baseline=False):
 
 
 if __name__ == '__main__':
-    run(sys.argv[1], Path(sys.argv[2]), '--baseline' in sys.argv[3:])
+    run(Path(sys.argv[1]), '--baseline' in sys.argv[2:])

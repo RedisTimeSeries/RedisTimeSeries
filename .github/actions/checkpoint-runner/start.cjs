@@ -18,16 +18,16 @@ fs.closeSync(log);
 fs.appendFileSync(process.env.GITHUB_STATE, 'monitorPid=' + child.pid + os.EOL);
 
 // Independent of the GitHub artifact client and its credentials.
-const aws = path.join(process.env.RUNNER_TEMP, 'diagnostic-aws', 'bin', 'aws');
+const heartbeatPython = path.join(process.env.RUNNER_TEMP, 'diagnostic-aws', 'bin', 'python');
 const heartbeat = path.join(__dirname, 'heartbeat.py');
-const heartbeatArgs = [heartbeat, aws, directory];
-const heartbeatBaseline = spawnSync('/usr/bin/python3', [...heartbeatArgs, '--baseline'], { stdio: 'inherit' });
+const heartbeatArgs = [heartbeat, directory];
+const heartbeatBaseline = spawnSync(heartbeatPython, [...heartbeatArgs, '--baseline'], { stdio: 'inherit' });
 if (heartbeatBaseline.error || heartbeatBaseline.status !== 0) {
   process.kill(child.pid, 'SIGTERM');
   throw new Error('Independent S3 heartbeat baseline failed');
 }
 const heartbeatLog = fs.openSync(path.join(directory, 'heartbeat.log'), 'a');
-const heartbeatChild = spawn('/usr/bin/python3', heartbeatArgs,
+const heartbeatChild = spawn(heartbeatPython, heartbeatArgs,
   { detached: true, stdio: ['ignore', heartbeatLog, heartbeatLog] });
 heartbeatChild.unref();
 fs.closeSync(heartbeatLog);

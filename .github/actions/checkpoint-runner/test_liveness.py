@@ -31,23 +31,24 @@ class LivenessTests(unittest.TestCase):
     def test_s3_receives_only_allowlisted_record_and_has_bounded_timeout(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict(heartbeat.os.environ, {'GITHUB_RUN_ID':'123','GITHUB_RUN_ATTEMPT':'1','SECRET':'must-not-leak'}):
             def upload(command, **kwargs):
+                self.assertEqual(command[:3], [heartbeat.sys.executable, '-m', 'awscli'])
                 payload = json.loads(Path(command[command.index('--body')+1]).read_text())
                 self.assertEqual(payload['run_id'], '123')
                 self.assertNotIn('must-not-leak', json.dumps(payload))
                 self.assertEqual(kwargs['timeout'], 20)
                 self.assertEqual(command[command.index('--bucket')+1], 'redismodules')
             with patch.object(heartbeat, 'collect', return_value={'observer_pid':30}), patch.object(heartbeat.subprocess, 'run', side_effect=upload):
-                key = heartbeat.publish('/trusted/aws', Path(directory))
+                key = heartbeat.publish(Path(directory))
             self.assertTrue(key.startswith('redistimeseries/diagnostics/MOD-20156/123/1/'))
 
     def test_heartbeat_baseline_fails_closed(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(heartbeat, 'publish', side_effect=OSError('SECRET')):
             with self.assertRaisesRegex(RuntimeError, '^heartbeat_failed=OSError$'):
-                heartbeat.run('/aws', Path(directory), baseline=True)
+                heartbeat.run(Path(directory), baseline=True)
 
     def test_heartbeat_survives_github_publisher_failure(self):
         # The heartbeat process has no dependency on monitor or the artifact client.
         with tempfile.TemporaryDirectory() as directory, patch.object(heartbeat, 'publish', return_value='key') as upload:
-            heartbeat.run('/aws', Path(directory), baseline=True)
+            heartbeat.run(Path(directory), baseline=True)
             upload.assert_called_once()
             self.assertIn('heartbeat_success', (Path(directory)/'heartbeat-status.log').read_text())
