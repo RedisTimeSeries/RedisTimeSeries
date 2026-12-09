@@ -66,7 +66,6 @@ def test_add_and_remove_node():
             result = conn.execute_command(COMMAND)
         except redis.exceptions.ResponseError as x:
             # SLOT_RANGES_ERROR is expected when the replies are checked after a node joined or left
-            # the cluster (MOD-20654)
             assert str(x) in (TOPOLOGY_CHANGED_ERROR, SLOT_RANGES_ERROR), str(x)
             return
         validate_result(result)
