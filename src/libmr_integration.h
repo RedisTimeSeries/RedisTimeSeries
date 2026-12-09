@@ -55,12 +55,14 @@ typedef struct ListRecord
 {
     Record base;
     Record **records;
+    bool malformed;
 } ListRecord;
 
 typedef struct MapRecord
 {
     Record base;
     Record **records;
+    bool malformed;
 } MapRecord;
 
 typedef struct SeriesRecord
@@ -73,6 +75,7 @@ typedef struct SeriesRecord
     size_t labelsCount;
     Chunk_t **chunks;
     size_t chunkCount;
+    bool malformed;
 } SeriesRecord;
 
 typedef struct DoubleRecord

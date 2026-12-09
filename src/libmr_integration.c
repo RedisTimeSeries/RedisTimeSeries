@@ -142,6 +142,7 @@ static Record *StringListRecord_Create(ARR(RedisModuleString *) stringList);
 static void StringListRecord_Free(void *base);
 
 static Record *RedisStringRecord_Create(RedisModuleString *str);
+static bool MR_RecordWasRejected(MRRecordType *recordType, Record *record);
 
 /* LibMR's record decoder assumes the wire ID is registered and asserts if the
  * record payload decoder reports an error. Validate the header and handle both
@@ -169,6 +170,10 @@ static Record *MR_RecordDeserializeSafe(ReaderSerializationCtx *sctx, MRError **
         return NULL;
     }
     record->recordType = recordType;
+    if (unlikely(MR_RecordWasRejected(recordType, record))) {
+        MR_RecordFree(record);
+        return NULL;
+    }
     return record;
 }
 
@@ -177,6 +182,22 @@ static void MR_RecordClearDeserializeError(MRError **error) {
         MR_ErrorFree(*error);
         *error = NULL;
     }
+}
+
+static bool MR_RecordWasRejected(MRRecordType *recordType, Record *record) {
+    if (recordType == StringRecordType) {
+        return ((StringRecord *)record)->str == NULL;
+    }
+    if (recordType == ListRecordType) {
+        return ((ListRecord *)record)->malformed;
+    }
+    if (recordType == MapRecordType) {
+        return ((MapRecord *)record)->malformed;
+    }
+    if (recordType == SeriesRecordType) {
+        return ((SeriesRecord *)record)->malformed;
+    }
+    return false;
 }
 
 static void SerializationCtxWriteRedisString(WriteSerializationCtx *sctx,
@@ -1717,6 +1738,7 @@ size_t MapRecord_GetLen(MapRecord *record) {
 static Record *MapRecord_Create(size_t initSize) {
     MapRecord *ret = (MapRecord *)MR_RecordCreate(MapRecordType, sizeof(*ret));
     ret->records = array_new(Record *, initSize);
+    ret->malformed = false;
     return &ret->base;
 }
 
@@ -1739,6 +1761,7 @@ static Record *MapRecord_Reject(Record *base, MRError **error) {
     while (array_len(record->records) > 0) {
         MR_RecordFree(array_pop(record->records));
     }
+    record->malformed = true;
     MR_RecordClearDeserializeError(error);
     return base;
 }
@@ -1802,6 +1825,7 @@ size_t ListRecord_GetLen(ListRecord *record) {
 static Record *ListRecord_Create(size_t initSize) {
     ListRecord *ret = (ListRecord *)MR_RecordCreate(ListRecordType, sizeof(*ret));
     ret->records = array_new(Record *, initSize);
+    ret->malformed = false;
     return &ret->base;
 }
 
@@ -1824,6 +1848,7 @@ static Record *ListRecord_Reject(Record *base, MRError **error) {
     while (array_len(record->records) > 0) {
         MR_RecordFree(array_pop(record->records));
     }
+    record->malformed = true;
     MR_RecordClearDeserializeError(error);
     return base;
 }
@@ -1859,6 +1884,7 @@ Record *SeriesRecord_New(Series *series,
                          timestamp_t endTimestamp,
                          const QueryPredicates_Arg *predicates) {
     SeriesRecord *out = (SeriesRecord *)MR_RecordCreate(SeriesRecordType, sizeof(*out));
+    out->malformed = false;
     out->keyName = RedisModule_CreateStringFromString(NULL, series->keyName);
     if (series->options & SERIES_OPT_UNCOMPRESSED) {
         out->chunkType = CHUNK_REGULAR;
@@ -1954,6 +1980,7 @@ void SeriesRecord_Serialize(WriteSerializationCtx *sctx, void *arg, MRError **er
  * chunk class and a non-NULL keyName, which is what SeriesRecord_ObjectFree(),
  * SeriesRecord_SendReply() and SeriesRecord_IntoSeries() all require. */
 static void *SeriesRecord_Reject(SeriesRecord *series, MRError **error) {
+    series->malformed = true;
     MR_RecordClearDeserializeError(error);
     if (series->labels) {
         for (size_t i = 0; i < series->labelsCount; i++) {
@@ -2001,6 +2028,7 @@ void *SeriesRecord_Deserialize(ReaderSerializationCtx *sctx, MRError **error) {
     series->labelsCount = 0;
     series->chunks = NULL;
     series->chunkCount = 0;
+    series->malformed = false;
 
     series->chunkType = MR_SerializationCtxReadLongLong(sctx, error);
     /* GetChunkClass() returns NULL for anything that is not REGULAR or COMPRESSED, and the result

@@ -318,6 +318,7 @@ MU_TEST(test_seriesRecord_rejects_truncated_header_without_leaking_error) {
 
     mu_assert(record != NULL, "a rejected record must not be NULL");
     mu_assert(error == NULL, "the safe fallback must not leave an error for LibMR to assert on");
+    mu_assert(record->malformed, "a parent container must be able to detect the rejected child");
     mu_assert(record->keyName != NULL, "a rejected record must carry a non-NULL keyName");
     mu_assert(record->funcs != NULL, "a rejected record must carry a usable chunk class");
 
