@@ -372,6 +372,7 @@ static void UpdateReferencesToRenamedSeries(RedisModuleCtx *ctx,
 }
 
 void RenameSeriesTo(RedisModuleCtx *ctx, RedisModuleString *keyTo) {
+    RemoveIndexedMetric(keyTo);
     // Try to open the series
     Series *series;
     RedisModuleKey *key = NULL;
