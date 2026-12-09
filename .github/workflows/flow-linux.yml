@@ -244,7 +244,7 @@ jobs:
           fi
           bash .github/scripts/tracebit-docker.sh build \
             -f Dockerfile.${{ matrix.platform.os }} \
-            --build-arg REDIS_REF=${{ env.REDIS_REF }} \
+            --build-arg REDIS_REF="$REDIS_REF" \
             --build-arg SANITIZER=${{ inputs.run_sanitizer && 'address' || '' }} \
             --build-arg VALGRIND=${{ inputs.run_valgrind && '1' || '' }} \
             -t "${DOCKER_IMAGE}" \
@@ -315,13 +315,15 @@ jobs:
 
       - name: Pack module
         if: ${{ !inputs.run_valgrind && !inputs.run_sanitizer && !inputs.build_only && (!matrix.platform.topo || matrix.platform.topo == 'gen') }}
+        env:
+          BETA_VERSION: ${{ inputs.beta-version }}
         run: |
           bash .github/scripts/tracebit-docker.sh run --rm \
             -v ${{ github.workspace }}:/workspace \
             -w /workspace \
-            -e BRANCH=${{ env.BRANCH }} \
-            -e VERSION=${{ env.VERSION }} \
-            -e BETA_VERSION=${{ inputs.beta-version }} \
+            -e BRANCH="$BRANCH" \
+            -e VERSION="$VERSION" \
+            -e BETA_VERSION="$BETA_VERSION" \
             "${DOCKER_IMAGE}" \
             make pack SHOW=1
 
