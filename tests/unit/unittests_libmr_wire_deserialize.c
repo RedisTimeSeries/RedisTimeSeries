@@ -306,6 +306,28 @@ static SeriesRecord *wire_deserialize_series(WireBuf *w) {
     return (SeriesRecord *)SeriesRecord_Deserialize(&w->reader, &error);
 }
 
+MU_TEST(test_seriesRecord_rejects_truncated_header_without_leaking_error) {
+    WireStubs saved = wire_install_stubs();
+
+    WireBuf w;
+    wire_buf_init(&w);
+    wire_buf_seal(&w); // no chunk type: LibMR reports a static buffer-read error
+
+    MRError *error = NULL;
+    SeriesRecord *record = (SeriesRecord *)SeriesRecord_Deserialize(&w.reader, &error);
+
+    mu_assert(record != NULL, "a rejected record must not be NULL");
+    mu_assert(error == NULL, "the safe fallback must not leave an error for LibMR to assert on");
+    mu_assert(record->keyName != NULL, "a rejected record must carry a non-NULL keyName");
+    mu_assert(record->funcs != NULL, "a rejected record must carry a usable chunk class");
+
+    SeriesRecord_ObjectFree(record);
+    mu_assert_int_eq(0, (int)wire_live_strings);
+
+    wire_buf_free(&w);
+    wire_restore_stubs(saved);
+}
+
 MU_TEST(test_seriesRecord_rejects_unknown_chunk_type) {
     WireStubs saved = wire_install_stubs();
 
@@ -484,6 +506,7 @@ MU_TEST_SUITE(libmr_wire_deserialize_test_suite) {
     MU_RUN_TEST(test_uncompressed_MRDeserialize_rejects_size_buffer_mismatch);
     MU_RUN_TEST(test_uncompressed_MRDeserialize_rejects_truncated_payload);
     MU_RUN_TEST(test_uncompressed_MRDeserialize_accepts_a_well_formed_chunk);
+    MU_RUN_TEST(test_seriesRecord_rejects_truncated_header_without_leaking_error);
     MU_RUN_TEST(test_seriesRecord_rejects_unknown_chunk_type);
     MU_RUN_TEST(test_seriesRecord_rejects_zero_length_key_name);
     MU_RUN_TEST(test_seriesRecord_rejects_oversized_labels_count);

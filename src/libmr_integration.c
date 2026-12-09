@@ -143,6 +143,42 @@ static void StringListRecord_Free(void *base);
 
 static Record *RedisStringRecord_Create(RedisModuleString *str);
 
+/* LibMR's record decoder assumes the wire ID is registered and asserts if the
+ * record payload decoder reports an error. Validate the header and handle both
+ * cases here so malformed inter-shard data cannot reach those assumptions. */
+static Record *MR_RecordDeserializeSafe(ReaderSerializationCtx *sctx, MRError **error) {
+    ReaderSerializationCtx header = *sctx;
+    const long long id = MR_SerializationCtxReadLongLong(&header, error);
+    if (unlikely(*error || id < 0)) {
+        return NULL;
+    }
+
+    MRObjectType *objectType = MR_GetObjectType((size_t)id);
+    if (unlikely(!objectType)) {
+        return NULL;
+    }
+
+    *sctx = header;
+    MRRecordType *recordType = (MRRecordType *)objectType;
+    Record *record = recordType->type.deserialize(sctx, error);
+    if (unlikely(*error || !record)) {
+        if (record) {
+            record->recordType = recordType;
+            MR_RecordFree(record);
+        }
+        return NULL;
+    }
+    record->recordType = recordType;
+    return record;
+}
+
+static void MR_RecordClearDeserializeError(MRError **error) {
+    if (error && *error) {
+        MR_ErrorFree(*error);
+        *error = NULL;
+    }
+}
+
 static void SerializationCtxWriteRedisString(WriteSerializationCtx *sctx,
                                              const RedisModuleString *arg,
                                              MRError **error);
@@ -1617,6 +1653,7 @@ static void *StringRecord_Deserialize(ReaderSerializationCtx *sctx, MRError **er
      * wire (LibMR deps/LibMR/src/utils/buffer.c), so `size` cannot be trusted unless temp != NULL.
      */
     if (unlikely(temp == NULL)) {
+        MR_RecordClearDeserializeError(error);
         return StringRecord_Create(NULL, 0);
     }
     char *temp1 = rts_try_alloc(size > 0 ? size : 1);
@@ -1697,6 +1734,15 @@ static void MapRecord_Add(Record *base, Record *element) {
     r->records = array_append(r->records, element);
 }
 
+static Record *MapRecord_Reject(Record *base, MRError **error) {
+    MapRecord *record = (MapRecord *)base;
+    while (array_len(record->records) > 0) {
+        MR_RecordFree(array_pop(record->records));
+    }
+    MR_RecordClearDeserializeError(error);
+    return base;
+}
+
 static void MapRecord_Serialize(WriteSerializationCtx *sctx, void *arg, MRError **error) {
     MapRecord *r = (MapRecord *)arg;
     MR_SerializationCtxWriteLongLong(sctx, MapRecord_Len(arg), error);
@@ -1713,13 +1759,14 @@ static void *MapRecord_Deserialize(ReaderSerializationCtx *sctx, MRError **error
      * only cross-check available - LibMR exposes no remaining-length accessor. */
     Record *r = MapRecord_Create(MR_RecordInitCap(size));
     if (unlikely(*error || size < 0)) {
-        return r;
+        return MapRecord_Reject(r, error);
     }
     for (long long i = 0; i < size; ++i) {
-        if (unlikely(MR_SerializationCtxReaderIsDepleted(sctx))) {
-            break;
+        Record *element = MR_RecordDeserializeSafe(sctx, error);
+        if (unlikely(!element)) {
+            return MapRecord_Reject(r, error);
         }
-        MapRecord_Add(r, MR_RecordDeSerialize(sctx));
+        MapRecord_Add(r, element);
     }
     return r;
 }
@@ -1772,6 +1819,15 @@ static void ListRecord_Add(Record *base, Record *element) {
     r->records = array_append(r->records, element);
 }
 
+static Record *ListRecord_Reject(Record *base, MRError **error) {
+    ListRecord *record = (ListRecord *)base;
+    while (array_len(record->records) > 0) {
+        MR_RecordFree(array_pop(record->records));
+    }
+    MR_RecordClearDeserializeError(error);
+    return base;
+}
+
 static void ListRecord_Serialize(WriteSerializationCtx *sctx, void *arg, MRError **error) {
     ListRecord *r = (ListRecord *)arg;
     MR_SerializationCtxWriteLongLong(sctx, ListRecord_Len(arg), error);
@@ -1786,13 +1842,14 @@ static void *ListRecord_Deserialize(ReaderSerializationCtx *sctx, MRError **erro
      * loop on its own. */
     Record *r = ListRecord_Create(MR_RecordInitCap(size));
     if (unlikely(*error || size < 0)) {
-        return r;
+        return ListRecord_Reject(r, error);
     }
     for (long long i = 0; i < size; ++i) {
-        if (unlikely(MR_SerializationCtxReaderIsDepleted(sctx))) {
-            break;
+        Record *element = MR_RecordDeserializeSafe(sctx, error);
+        if (unlikely(!element)) {
+            return ListRecord_Reject(r, error);
         }
-        ListRecord_Add(r, MR_RecordDeSerialize(sctx));
+        ListRecord_Add(r, element);
     }
     return r;
 }
@@ -1896,7 +1953,8 @@ void SeriesRecord_Serialize(WriteSerializationCtx *sctx, void *arg, MRError **er
  * without a NULL check - so a rejected record becomes an empty one: no labels, no chunks, a valid
  * chunk class and a non-NULL keyName, which is what SeriesRecord_ObjectFree(),
  * SeriesRecord_SendReply() and SeriesRecord_IntoSeries() all require. */
-static void *SeriesRecord_Reject(SeriesRecord *series) {
+static void *SeriesRecord_Reject(SeriesRecord *series, MRError **error) {
+    MR_RecordClearDeserializeError(error);
     if (series->labels) {
         for (size_t i = 0; i < series->labelsCount; i++) {
             if (series->labels[i].key) {
@@ -1949,23 +2007,23 @@ void *SeriesRecord_Deserialize(ReaderSerializationCtx *sctx, MRError **error) {
      * is dereferenced below as series->funcs->MRDeserialize. */
     series->funcs = GetChunkClass(series->chunkType);
     if (unlikely(*error || !series->funcs)) {
-        return SeriesRecord_Reject(series);
+        return SeriesRecord_Reject(series, error);
     }
 
     series->keyName = SerializationCtxReadRedisString(sctx, error);
     if (unlikely(*error || !series->keyName)) {
-        return SeriesRecord_Reject(series);
+        return SeriesRecord_Reject(series, error);
     }
 
     /* Cap labelsCount the way series_rdb_load() does (src/rdb.c), so the two materialization paths
      * agree on what a plausible series looks like. */
     const long long labelsCount = MR_SerializationCtxReadLongLong(sctx, error);
     if (unlikely(*error || labelsCount < 0 || labelsCount > TS_MAX_LABELS_COUNT)) {
-        return SeriesRecord_Reject(series);
+        return SeriesRecord_Reject(series, error);
     }
     series->labels = rts_try_calloc(labelsCount, sizeof(Label));
     if (unlikely(labelsCount > 0 && !series->labels)) {
-        return SeriesRecord_Reject(series);
+        return SeriesRecord_Reject(series, error);
     }
     /* Grow labelsCount only over fully decoded entries, so the cleanup paths free exactly what was
      * allocated. */
@@ -1974,22 +2032,22 @@ void *SeriesRecord_Deserialize(ReaderSerializationCtx *sctx, MRError **error) {
         series->labels[i].value = SerializationCtxReadRedisString(sctx, error);
         series->labelsCount = i + 1;
         if (unlikely(*error || !series->labels[i].key || !series->labels[i].value)) {
-            return SeriesRecord_Reject(series);
+            return SeriesRecord_Reject(series, error);
         }
     }
 
     const long long chunkCount = MR_SerializationCtxReadLongLong(sctx, error);
     if (unlikely(*error || chunkCount < 0 || (size_t)chunkCount > SIZE_MAX / sizeof(Chunk_t *))) {
-        return SeriesRecord_Reject(series);
+        return SeriesRecord_Reject(series, error);
     }
     series->chunks = rts_try_calloc(chunkCount, sizeof(Chunk_t *));
     if (unlikely(chunkCount > 0 && !series->chunks)) {
-        return SeriesRecord_Reject(series);
+        return SeriesRecord_Reject(series, error);
     }
     for (long long i = 0; i < chunkCount; i++) {
         if (unlikely(series->funcs->MRDeserialize(&series->chunks[i], sctx) != TSDB_OK ||
                      !series->chunks[i])) {
-            return SeriesRecord_Reject(series);
+            return SeriesRecord_Reject(series, error);
         }
         series->chunkCount = i + 1;
     }
