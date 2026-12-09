@@ -155,6 +155,17 @@ jobs:
       beta-version: ${{needs.prepare-values.outputs.beta-version}}
       quick: false
     secrets: inherit
+  macos-26-intel-smoke:
+    # MOD-20156: limit exposure to the unstable Intel image to nightly builds.
+    # Do not run on each master push, or run the long test suite on this image.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/flow-macos.yml
+    needs: [prepare-values]
+    with:
+      os: macos-26-intel
+      redis-ref: ${{needs.prepare-values.outputs.redis-ref}}
+      build_only: true
+    secrets: inherit
   linux-valgrind:
     uses: ./.github/workflows/flow-linux.yml
     needs: [prepare-values]
@@ -201,7 +212,7 @@ jobs:
   notify-results:
     name: Aggregate Results & Notify
     runs-on: ubuntu-latest
-    needs: [benchmark-comparison, random-traffic, prepare-values, linter, build-linux-x64, build-linux-arm64, macos, linux-valgrind, linux-sanitizer, coverage]
+    needs: [benchmark-comparison, random-traffic, prepare-values, linter, build-linux-x64, build-linux-arm64, macos, macos-26-intel-smoke, linux-valgrind, linux-sanitizer, coverage]
     if: always() && (github.event_name == 'schedule' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch')
     permissions:
       actions: read
@@ -230,6 +241,7 @@ jobs:
             "build-linux-x64": "${{ needs.build-linux-x64.result }}",
             "build-linux-arm64": "${{ needs.build-linux-arm64.result }}",
             "macos": "${{ needs.macos.result }}",
+            "macos-26-intel-smoke": "${{ needs.macos-26-intel-smoke.result }}",
             "linux-valgrind": "${{ needs.linux-valgrind.result }}",
             "linux-sanitizer": "${{ needs.linux-sanitizer.result }}",
             "random-traffic": "${{ needs.random-traffic.result }}"
