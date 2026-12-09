@@ -134,6 +134,11 @@ _handle_latest:
         Samples_value_at(&iter->enrichedChunk->samples, 0, 0) = sample.value;
     }
     iter->latest = false;
+    if (iter->reverse && iter->enrichedChunk->samples.num_samples == 0) {
+        // No latest sample in range. An empty chunk ends the stream for the filter and
+        // aggregation iterators, so go on with the series chunks instead.
+        return SeriesIteratorGetNextChunk(abstractIterator);
+    }
 
 _out:
     return iter->enrichedChunk;
