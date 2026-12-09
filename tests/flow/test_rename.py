@@ -78,3 +78,48 @@ def test_rename_none_ts():
         aInfo = TSInfo(r.execute_command('TS.INFO', 'a{4}'))
         env.assertEqual(aInfo.sourceKey, None)
         env.assertEqual(aInfo.rules, [])
+
+
+def test_rename_overwrite_indexed():
+    env = Env()
+    with env.getClusterConnectionIfNeeded() as r, env.getConnection(1) as r1:
+        r.execute_command('TS.ADD', 'src{5}', 100, 1, 'LABELS', 'site', 'source')
+        r.execute_command('TS.ADD', 'dst{5}', 200, 2, 'LABELS', 'site', 'old')
+        env.assertEqual(r1.execute_command('TS.QUERYINDEX', 'site=old'), [b'dst{5}'])
+
+        env.assertTrue(r.execute_command('RENAME', 'src{5}', 'dst{5}'))
+
+        env.assertEqual(TSInfo(r.execute_command('TS.INFO', 'dst{5}')).labels,
+                        {b'site': b'source'})
+        env.assertEqual(r1.execute_command('TS.QUERYINDEX', 'site=old'), [])
+        env.assertEqual(r1.execute_command('TS.MRANGE', '-', '+', 'FILTER', 'site=old'), [])
+        env.assertEqual(r1.execute_command('TS.QUERYINDEX', 'site=source'), [b'dst{5}'])
+        env.assertEqual(r1.execute_command('TS.MRANGE', '-', '+', 'FILTER', 'site=source'),
+                        [[b'dst{5}', [], [[100, b'1']]]])
+
+
+def test_rename_overwrite_with_unlabeled_series():
+    env = Env()
+    with env.getClusterConnectionIfNeeded() as r, env.getConnection(1) as r1:
+        r.execute_command('TS.ADD', 'src{6}', 100, 1)
+        r.execute_command('TS.ADD', 'dst{6}', 200, 2, 'LABELS', 'site', 'old')
+
+        env.assertTrue(r.execute_command('RENAME', 'src{6}', 'dst{6}'))
+
+        env.assertEqual(TSInfo(r.execute_command('TS.INFO', 'dst{6}')).labels, {})
+        env.assertEqual(r.execute_command('TS.RANGE', 'dst{6}', '-', '+'), [[100, b'1']])
+        env.assertEqual(r1.execute_command('TS.QUERYINDEX', 'site=old'), [])
+        env.assertEqual(r1.execute_command('TS.MRANGE', '-', '+', 'FILTER', 'site=old'), [])
+
+
+def test_rename_overwrite_with_string():
+    env = Env()
+    with env.getClusterConnectionIfNeeded() as r, env.getConnection(1) as r1:
+        r.execute_command('SET', 'src{7}', 'value')
+        r.execute_command('TS.ADD', 'dst{7}', 200, 2, 'LABELS', 'site', 'old')
+
+        env.assertTrue(r.execute_command('RENAME', 'src{7}', 'dst{7}'))
+
+        env.assertEqual(r.execute_command('GET', 'dst{7}'), b'value')
+        env.assertEqual(r1.execute_command('TS.QUERYINDEX', 'site=old'), [])
+        env.assertEqual(r1.execute_command('TS.MRANGE', '-', '+', 'FILTER', 'site=old'), [])
