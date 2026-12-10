@@ -110,7 +110,7 @@ def calc_rule(rule, values, bucket_size):
         return _calc_downsampling_series(values, bucket_size, len)
 
 
-def _insert_agg_data(redis, key, agg_type, chunk_type="", fromTS=10, toTS=50, key_create_args=None):
+def _insert_agg_data(redis, key, agg_type, chunk_type="COMPRESSED", fromTS=10, toTS=50, key_create_args=None):
     agg_key = '%s_agg_%s_10' % (key, agg_type)
 
     if key_create_args is None:

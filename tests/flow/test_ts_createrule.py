@@ -159,7 +159,7 @@ def test_downsampling_current():
     with Env().getClusterConnectionIfNeeded() as r:
         key = 'src{a}'
         agg_key = 'dest{a}'
-        type_list = ['', 'uncompressed']
+        type_list = ['compressed', 'uncompressed']
         agg_list = ['avg', 'twa', 'sum', 'min', 'max', 'count', 'range', 'first', 'last', 'std.p', 'std.s', 'var.p',
                     'var.s']  # more
         for chunk_type in type_list:
@@ -211,7 +211,7 @@ def test_downsampling_extensive():
         key = 'tester{abc}'
         fromTS = 10
         toTS = 10000
-        type_list = ['', 'uncompressed']
+        type_list = ['compressed', 'uncompressed']
         for chunk_type in type_list:
             agg_list = ['avg', 'twa', 'sum', 'min', 'max', 'count', 'range', 'first', 'last', 'std.p', 'std.s', 'var.p',
                         'var.s']  # more
@@ -327,7 +327,7 @@ def test_backfill_downsampling(self):
     env = Env()
     with env.getClusterConnectionIfNeeded() as r:
         key = 'tester{a}'
-        type_list = ['', 'uncompressed']
+        type_list = ['compressed', 'uncompressed']
         for chunk_type in type_list:
             agg_list = ['sum', 'min', 'max', 'count', 'first', 'last']  # more
             for agg in agg_list:
@@ -403,7 +403,7 @@ def test_compaction_rules_with_nan():
     env = Env()
     with env.getClusterConnectionIfNeeded() as r:
         key = 'src_nan{abc}'
-        type_list = ['', 'uncompressed']
+        type_list = ['compressed', 'uncompressed']
         for chunk_type in type_list:
             agg_list = ['sum', 'min', 'max', 'count', 'first', 'last', 'avg', 'range',
                         'std.p', 'std.s', 'var.p', 'var.s']

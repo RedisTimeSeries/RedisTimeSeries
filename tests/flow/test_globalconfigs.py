@@ -174,7 +174,7 @@ class testGlobalConfigTests():
             assert r.execute_command('TS.REVRANGE', 'tester', '-', '+') == rev_samples
 
     def test_561_compressed(self):
-        self.verify_561('')
+        self.verify_561('COMPRESSED')
 
     def test_561_uncompressed(self):
         self.verify_561('UNCOMPRESSED')

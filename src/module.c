@@ -161,6 +161,10 @@ int TSDB_info(RedisModuleCtx *ctx, RedisModuleString **argv, int argc) {
         return RedisModule_WrongArity(ctx);
     }
 
+    if (CheckArgs(ctx, argv, argc, 2, InfoArgSpec) != REDISMODULE_OK) {
+        return REDISMODULE_ERR;
+    }
+
     Series *series;
     RedisModuleKey *key;
     const GetSeriesResult status =
@@ -694,6 +698,10 @@ int TSDB_generic_range(RedisModuleCtx *ctx, RedisModuleString **argv, int argc, 
         return RedisModule_WrongArity(ctx);
     }
 
+    if (CheckArgs(ctx, argv, argc, 4, RangeArgSpec) != REDISMODULE_OK) {
+        return REDISMODULE_ERR;
+    }
+
     Series *series;
     RedisModuleKey *key;
     const GetSeriesResult status =
@@ -829,7 +837,10 @@ int TSDB_generic_nrange(RedisModuleCtx *ctx, RedisModuleString **argv, int argc,
         memcpy(tmpArgv + firstAgg + 1,
                argv + firstAgg + n,
                (size_t)(argc - firstAgg - n) * sizeof(*tmpArgv));
-        int parseResult = parseRangeArguments(ctx, rangeStart, tmpArgv, newArgc, &rangeArgs);
+        int parseResult = CheckArgs(ctx, tmpArgv, newArgc, rangeStart + 2, RangeArgSpec);
+        if (parseResult == REDISMODULE_OK) {
+            parseResult = parseRangeArguments(ctx, rangeStart, tmpArgv, newArgc, &rangeArgs);
+        }
         free(tmpArgv);
         if (parseResult != REDISMODULE_OK) {
             goto cleanup;
@@ -842,7 +853,8 @@ int TSDB_generic_nrange(RedisModuleCtx *ctx, RedisModuleString **argv, int argc,
         numClasses = totalClasses;
 
     } else {
-        if (parseRangeArguments(ctx, rangeStart, argv, argc, &rangeArgs) != REDISMODULE_OK) {
+        if (CheckArgs(ctx, argv, argc, rangeStart + 2, RangeArgSpec) != REDISMODULE_OK ||
+            parseRangeArguments(ctx, rangeStart, argv, argc, &rangeArgs) != REDISMODULE_OK) {
             goto cleanup;
         }
         numClasses = rangeArgs.aggregationArgs.numClasses;
@@ -1169,6 +1181,10 @@ int TSDB_add(RedisModuleCtx *ctx, RedisModuleString **argv, int argc) {
         return RedisModule_WrongArity(ctx);
     }
 
+    if (CheckArgs(ctx, argv, argc, 4, AddArgSpec) != REDISMODULE_OK) {
+        return REDISMODULE_ERR;
+    }
+
     RedisModuleString *keyName = argv[1];
     const RedisModuleString *timestampStr = argv[2];
     const RedisModuleString *valueStr = argv[3];
@@ -1225,7 +1241,8 @@ int TSDB_create(RedisModuleCtx *ctx, RedisModuleString **argv, int argc) {
     Series *series;
     RedisModuleString *keyName = argv[1];
     CreateCtx cCtx = { 0 };
-    if (parseCreateArgs(ctx, argv, argc, &cCtx) != REDISMODULE_OK) {
+    if (CheckArgs(ctx, argv, argc, 2, CreateArgSpec) != REDISMODULE_OK ||
+        parseCreateArgs(ctx, argv, argc, &cCtx) != REDISMODULE_OK) {
         return REDISMODULE_ERR;
     }
 
@@ -1262,7 +1279,8 @@ int TSDB_alter(RedisModuleCtx *ctx, RedisModuleString **argv, int argc) {
     RedisModuleKey *key;
     RedisModuleString *keyName = argv[1];
     CreateCtx cCtx = { 0 };
-    if (parseCreateArgs(ctx, argv, argc, &cCtx) != REDISMODULE_OK) {
+    if (CheckArgs(ctx, argv, argc, 2, AlterArgSpec) != REDISMODULE_OK ||
+        parseCreateArgs(ctx, argv, argc, &cCtx) != REDISMODULE_OK) {
         return REDISMODULE_ERR;
     }
 
@@ -1473,6 +1491,10 @@ int TSDB_incrby(RedisModuleCtx *ctx, RedisModuleString **argv, int argc) {
 
     if (argc < 3) {
         return RedisModule_WrongArity(ctx);
+    }
+
+    if (CheckArgs(ctx, argv, argc, 3, IncrbyArgSpec) != REDISMODULE_OK) {
+        return REDISMODULE_ERR;
     }
 
     RedisModuleString *keyName = argv[1];

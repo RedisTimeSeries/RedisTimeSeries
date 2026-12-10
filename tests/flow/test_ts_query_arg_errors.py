@@ -52,3 +52,32 @@ class testQueryArgErrors:
         # The rejected requests left nothing behind: a valid one still works.
         self.env.assertEqual(conn.execute_command('TS.MGET', 'FILTER', 'name=q'),
                              [['{q}:src', [], [1, '1']]])
+
+    def test_unknown_args(self):
+        # MOD-22013: a misspelled keyword, or a value left without its keyword, is rejected
+        # instead of being ignored.
+        conn = self.env.getClusterConnectionIfNeeded()
+        self._assert_errors(conn, [(args, 'unknown argument') for args in [
+            ('TS.CREATE', '{q}:new', 'RETENTON', 5000),
+            ('TS.CREATE', '{q}:new', 5000),
+            ('TS.ALTER', '{q}:src', 'ENCODING', 'COMPRESSED'),  # TS.ALTER can't change it
+            ('TS.ADD', '{q}:new', 2, 2, 'RETENTON', 5000),
+            ('TS.ADD', '{q}:src', 2, 2, 'ON_DUPLICAT', 'LAST'),
+            ('TS.INCRBY', '{q}:new', 1, 'TIMESTAMP', 2, 3),
+            ('TS.DECRBY', '{q}:new', 1, 'IGNOR', 1, 1),
+            ('TS.INFO', '{q}:src', 'DEBUGX'),
+            ('TS.RANGE', '{q}:src', '-', '+', 'CUONT', 1),
+            ('TS.RANGE', '{q}:src', '-', '+', 1),
+            ('TS.REVRANGE', '{q}:src', '-', '+', 'FILTER_BY_TS', 1, 'x'),
+            ('TS.NRANGE', 1, '{q}:src', '-', '+', 'COUNT', 1, 1),
+            ('TS.NRANGE', 2, '{q}:src', '{q}:src', '-', '+', 'AGGREGATION', 'avg', 'max', 10, 'EMPTX'),
+        ]])
+        self._assert_errors(self.env.getConnection(), [(args, 'unknown argument') for args in [
+            ('TS.MGET', 'LATESX', 'FILTER', 'name=q'),
+            ('TS.MGET', 'SELECTED_LABELS', 'name', 'COUNT', 'FILTER', 'name=q'),
+            ('TS.MRANGE', '-', '+', 'EXCLUDEEMPTX', 'FILTER', 'name=q'),
+            ('TS.MREVRANGE', '-', '+', 'WITHLABELS', 'COUNT', 1, 1, 'FILTER', 'name=q'),
+        ]])
+        # Nothing was created or written.
+        self.env.assertEqual(conn.execute_command('EXISTS', '{q}:new'), 0)
+        self.env.assertEqual(conn.execute_command('TS.RANGE', '{q}:src', '-', '+'), [[1, '1']])

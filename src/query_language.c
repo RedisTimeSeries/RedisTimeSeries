@@ -38,6 +38,82 @@ static int parseTimestamp(RedisModuleString *string, timestamp_t *out) {
     return REDISMODULE_OK;
 }
 
+static bool isQueryToken(const char *str) {
+    for (int j = 0; j < QUERY_TOKEN_SIZE; ++j) {
+        if (strcasecmp(QUERY_TOKENS[j], str) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+#define CREATE_ARG_SPECS                                                                           \
+    { "LABELS", ARGS_REST }, { "RETENTION", 1 }, { "ENCODING", 1 }, { UNCOMPRESSED_ARG_STR, 0 },   \
+        { COMPRESSED_GORILLA_ARG_STR, 0 }, { "CHUNK_SIZE", 1 }, { DUPLICATE_POLICY_ARG, 1 },       \
+        { "IGNORE", 2 }
+#define RANGE_ARG_SPECS                                                                            \
+    { "LATEST", 0 }, { "FILTER_BY_TS", ARGS_TIMESTAMPS }, { "FILTER_BY_VALUE", 2 },                \
+        { "COUNT", 1 }, { "ALIGN", 1 }, { "AGGREGATION", 2 }, { "BUCKETTIMESTAMP", 1 },            \
+        { "EMPTY", 0 }
+
+const ArgSpec CreateArgSpec[] = { CREATE_ARG_SPECS, { NULL } };
+const ArgSpec AddArgSpec[] = { CREATE_ARG_SPECS, { TS_ADD_DUPLICATE_POLICY_ARG, 1 }, { NULL } };
+const ArgSpec IncrbyArgSpec[] = { CREATE_ARG_SPECS, { "TIMESTAMP", 1 }, { NULL } };
+const ArgSpec AlterArgSpec[] = { { "RETENTION", 1 },          { "CHUNK_SIZE", 1 },
+                                 { DUPLICATE_POLICY_ARG, 1 }, { "IGNORE", 2 },
+                                 { "LABELS", ARGS_REST },     { NULL } };
+const ArgSpec RangeArgSpec[] = { RANGE_ARG_SPECS, { NULL } };
+const ArgSpec InfoArgSpec[] = { { "DEBUG", 0 }, { NULL } };
+static const ArgSpec MRangeArgSpec[] = {
+    RANGE_ARG_SPECS,       { "WITHLABELS", 0 },     { "SELECTED_LABELS", ARGS_LABEL_LIST },
+    { "EXCLUDEEMPTY", 0 }, { "FILTER", ARGS_REST }, { NULL }
+};
+static const ArgSpec MGetArgSpec[] = { { "LATEST", 0 },
+                                       { "WITHLABELS", 0 },
+                                       { "SELECTED_LABELS", ARGS_LABEL_LIST },
+                                       { "FILTER", ARGS_REST },
+                                       { NULL } };
+
+// Only counts each keyword's values: a keyword whose values are missing or invalid is left to
+// its own parser, which reports it more precisely.
+int CheckArgs(RedisModuleCtx *ctx,
+              RedisModuleString **argv,
+              int argc,
+              int start,
+              const ArgSpec *spec) {
+    int i = start;
+    while (i < argc) {
+        const ArgSpec *s = spec;
+        while (s->keyword && RMUtil_ArgIndex(s->keyword, argv + i, 1) != 0) {
+            s++;
+        }
+        if (!s->keyword) {
+            RTS_ReplyGeneralError(ctx, "TSDB: unknown argument");
+            return REDISMODULE_ERR;
+        }
+        i++;
+        if (s->nargs == ARGS_REST) {
+            break;
+        } else if (s->nargs == ARGS_TIMESTAMPS) {
+            const int first = i;
+            timestamp_t ts;
+            while (i < argc && parseTimestamp(argv[i], &ts) == REDISMODULE_OK) {
+                i++;
+            }
+            if (i == first) {
+                break; // no timestamps: parseFilterByTimestamp reports it
+            }
+        } else if (s->nargs == ARGS_LABEL_LIST) {
+            while (i < argc && !isQueryToken(RedisModule_StringPtrLen(argv[i], NULL))) {
+                i++;
+            }
+        } else {
+            i += s->nargs;
+        }
+    }
+    return REDISMODULE_OK;
+}
+
 int parseLabelsFromArgs(RedisModuleString **argv,
                         int argc,
                         size_t *label_count,
@@ -861,16 +937,7 @@ int parseLabelQuery(RedisModuleCtx *ctx,
     if (limit_location > 0) {
         size_t count = 0;
         for (int i = limit_location + 1; i < argc; i++) {
-            size_t len;
-            const char *c_str = RedisModule_StringPtrLen(argv[i], &len);
-            bool found = false;
-            for (int j = 0; j < QUERY_TOKEN_SIZE; ++j) {
-                if (strcasecmp(QUERY_TOKENS[j], c_str) == 0) {
-                    found = true;
-                    break;
-                }
-            }
-            if (found) {
+            if (isQueryToken(RedisModule_StringPtrLen(argv[i], NULL))) {
                 break;
             }
             if (count >= LIMIT_LABELS_SIZE) {
@@ -921,6 +988,10 @@ int parseMGetCommand(RedisModuleCtx *ctx, RedisModuleString **argv, int argc, MG
         return REDISMODULE_ERR;
     }
 
+    if (CheckArgs(ctx, argv, argc, 1, MGetArgSpec) != REDISMODULE_OK) {
+        return REDISMODULE_ERR;
+    }
+
     if (parseLatestArg(ctx, argv, argc, &args.latest) != REDISMODULE_OK) {
         return REDISMODULE_ERR;
     }
@@ -951,6 +1022,10 @@ int parseMGetCommand(RedisModuleCtx *ctx, RedisModuleString **argv, int argc, MG
 int parseMRangeCommand(RedisModuleCtx *ctx, RedisModuleString **argv, int argc, MRangeArgs *out) {
     if (argc < 4) {
         RedisModule_WrongArity(ctx);
+        return REDISMODULE_ERR;
+    }
+
+    if (CheckArgs(ctx, argv, argc, 3, MRangeArgSpec) != REDISMODULE_OK) {
         return REDISMODULE_ERR;
     }
 
