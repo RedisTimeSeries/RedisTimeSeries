@@ -336,7 +336,13 @@ static void *QueryPredicates_ArgDeserialize_impl(ReaderSerializationCtx *sctx,
     predicates->predicates->count = MR_SerializationCtxReadLongLong(sctx, error);
     predicates->predicates->ref = 1;
     predicates->withLabels = MR_SerializationCtxReadLongLong(sctx, error);
-    predicates->limitLabelsSize = MR_SerializationCtxReadLongLong(sctx, error);
+    /* Validate the wire value before narrowing it to the unsigned-short field; otherwise large
+     * values (for example 65536) can wrap below LIMIT_LABELS_SIZE and pass the later bounds use. */
+    const long long limitLabelsSize = MR_SerializationCtxReadLongLong(sctx, error);
+    if (unlikely(*error || limitLabelsSize < 0 || limitLabelsSize > LIMIT_LABELS_SIZE)) {
+        goto err;
+    }
+    predicates->limitLabelsSize = limitLabelsSize;
     predicates->startTimestamp = MR_SerializationCtxReadLongLong(sctx, error);
     predicates->endTimestamp = MR_SerializationCtxReadLongLong(sctx, error);
     predicates->latest = MR_SerializationCtxReadLongLong(sctx, error);
@@ -351,14 +357,6 @@ static void *QueryPredicates_ArgDeserialize_impl(ReaderSerializationCtx *sctx,
      * no bounds or allocation checks at all. The two passes exist only because older shards do not
      * write the resp3 field; a legitimate old-format record still parses cleanly on pass two. */
     if (unlikely(*error != NULL)) {
-        goto err;
-    }
-
-    /* limitLabelsSize later bounds a copy into the fixed-size limitLabels[LIMIT_LABELS_SIZE] stack
-     * arrays of MGetArgs/MRangeArgs (TS_INTERNAL_MGET/MRANGE). The client parser caps it at
-     * LIMIT_LABELS_SIZE (query_language.c), so a larger value can only come from a crafted record;
-     * without this bound it overflows that stack array with attacker-supplied pointers. */
-    if (unlikely(predicates->limitLabelsSize > LIMIT_LABELS_SIZE)) {
         goto err;
     }
 

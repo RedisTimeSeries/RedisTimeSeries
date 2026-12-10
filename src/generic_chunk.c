@@ -154,6 +154,9 @@ char *MR_ownedBufferFrom(ReaderSerializationCtx *sctx, size_t *len) {
     /* An out-of-bounds read leaves `size` holding the length declared on the wire and returns NULL
      * (LibMR deps/LibMR/src/utils/buffer.c), so neither value may be used before this check. */
     if (temp == NULL || err) {
+        if (err) {
+            MR_ErrorFree(err);
+        }
         if (len != NULL) {
             *len = 0;
         }
