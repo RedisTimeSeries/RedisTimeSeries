@@ -193,6 +193,27 @@ bool ValidateChunkSize(RedisModuleCtx *ctx, long long chunkSizeBytes, RedisModul
 bool ValidateChunkSizeSimple(long long chunkSizeBytes);
 int parseLatestArg(RedisModuleCtx *ctx, RedisModuleString **argv, int argc, bool *latest);
 
+// A command's option keywords for CheckArgs, each with the number of values that follow it.
+#define ARGS_REST -1       // every remaining argument (LABELS, FILTER)
+#define ARGS_TIMESTAMPS -2 // values for as long as they parse as timestamps (FILTER_BY_TS)
+#define ARGS_LABEL_LIST -3 // values up to the next query keyword (SELECTED_LABELS)
+typedef struct ArgSpec
+{
+    const char *keyword; // NULL ends the list
+    int nargs;
+} ArgSpec;
+
+extern const ArgSpec CreateArgSpec[], AlterArgSpec[], AddArgSpec[], IncrbyArgSpec[], RangeArgSpec[],
+    InfoArgSpec[];
+
+// Replies with an error and returns REDISMODULE_ERR if an argument from argv[start] on is
+// neither one of spec's keywords nor a value of one.
+int CheckArgs(RedisModuleCtx *ctx,
+              RedisModuleString **argv,
+              int argc,
+              int start,
+              const ArgSpec *spec);
+
 // Build a pass-through RangeArgs for replyResultSet after group-by reduce: no re-aggregation,
 // no filters, full timestamp range. Preserves count and alignment from src.
 static inline RangeArgs RangeArgs_ZeroProcessing(const RangeArgs *src) {
