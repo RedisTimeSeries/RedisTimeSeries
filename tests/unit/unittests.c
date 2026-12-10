@@ -24,6 +24,7 @@
 #include "unittests_libmr_wire_deserialize.c"
 #include "unittests_rdb_load_oom.c"
 #include "unittests_heap.c"
+#include "unittests_chunk_contract.c"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -54,6 +55,7 @@ int main(int argc, char *argv[]) {
     MU_RUN_SUITE(libmr_wire_deserialize_test_suite);
     MU_RUN_SUITE(rdb_load_oom_test_suite);
     MU_RUN_SUITE(heap_test_suite);
+    MU_RUN_SUITE(chunk_contract_test_suite);
     MU_REPORT();
     return minunit_fail;
 }
