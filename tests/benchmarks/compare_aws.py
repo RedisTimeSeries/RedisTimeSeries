@@ -333,7 +333,7 @@ def run_remote_runner():
             if role == 'server':
                 pid = shell(role, 'redis-cli -p ' + str(inv['port']) + ' --raw INFO server').split('process_id:')[1].splitlines()[0].strip()
                 script = Path(__file__).with_name('mget_owner.py').read_text()
-                # Keep raw samples available even when a perf version formats fields differently.
+                # Preserve samples and command boundaries for offline validation.
                 data = shell(role, 'python3 -c ' + shlex.quote(script) + ' ' + str(int(pid)) + ' "$(cat /tmp/mrange-perf-path)" 2>&1 || true')
                 Path('mget-owner.txt').write_text(data)
         roles = ('server','client')
