@@ -2168,6 +2168,24 @@ int TSDB_read(RedisModuleCtx *ctx, RedisModuleString **argv, int argc) {
     return REDISMODULE_OK;
 }
 
+// Debug-only. Sample one in 64 series, rotating the offset for each command.
+static uint64_t mgetSequence, openNs, readNs, replyNs, timedKeys, resultKeys;
+static FILE *phaseWindows;
+
+static uint64_t mgetNs(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000 + ts.tv_nsec;
+}
+
+void MgetPhaseInfo(RedisModuleInfoCtx *ctx) {
+    RedisModule_InfoAddFieldULongLong(ctx, "probe_open_ns", openNs);
+    RedisModule_InfoAddFieldULongLong(ctx, "probe_read_ns", readNs);
+    RedisModule_InfoAddFieldULongLong(ctx, "probe_reply_ns", replyNs);
+    RedisModule_InfoAddFieldULongLong(ctx, "probe_timed_keys", timedKeys);
+    RedisModule_InfoAddFieldULongLong(ctx, "probe_result_keys", resultKeys);
+}
+
 int TSDB_mget(RedisModuleCtx *ctx, RedisModuleString **argv, int argc) {
     RedisModule_AutoMemory(ctx);
     if (IsMRCluster()) {
@@ -2183,6 +2201,9 @@ int TSDB_mget(RedisModuleCtx *ctx, RedisModuleString **argv, int argc) {
         return TSDB_mget_MR(ctx, argv, argc);
     }
 
+    uint64_t window[4] = {mgetNs()};
+    uint64_t offset = ++mgetSequence;
+    uint64_t pos = offset;
     MGetArgs args;
     if (parseMGetCommand(ctx, argv, argc, &args) != REDISMODULE_OK) {
         return REDISMODULE_ERR;
@@ -2194,9 +2215,11 @@ int TSDB_mget(RedisModuleCtx *ctx, RedisModuleString **argv, int argc) {
     }
 
     bool hasPermissionError = false;
+    window[1] = mgetNs();
     RedisModuleDict *result = MgetQueryIndex(
         ctx, args.queryPredicates->list, args.queryPredicates->count, &hasPermissionError);
 
+    window[2] = mgetNs();
     if (hasPermissionError) {
         free(limitLabelsStr);
         MGetArgs_Free(&args);
@@ -2214,6 +2237,8 @@ int TSDB_mget(RedisModuleCtx *ctx, RedisModuleString **argv, int argc) {
     const GetSeriesFlags checkFlags = GetSeriesFlags_SilentOperation | GetSeriesFlags_CheckForAcls;
 
     while ((currentKey = RedisModule_DictNextC(iter, &currentKeyLen, NULL)) != NULL) {
+        bool timed = (++pos & 63) == 0;
+        uint64_t mark = timed ? mgetNs() : 0;
         RedisModuleKey *key;
         const GetSeriesResult status =
             GetSeries(ctx,
@@ -2223,9 +2248,12 @@ int TSDB_mget(RedisModuleCtx *ctx, RedisModuleString **argv, int argc) {
                       REDISMODULE_READ,
                       checkFlags);
 
+        if (timed) openNs += mgetNs() - mark;
         switch (status) {
             case GetSeriesResult_Success:
+                if (timed) mark = mgetNs();
                 RedisModule_CloseKey(key);
+                if (timed) openNs += mgetNs() - mark;
                 break;
             case GetSeriesResult_GenericError:
                 RedisModule_Log(ctx,
@@ -2246,8 +2274,11 @@ int TSDB_mget(RedisModuleCtx *ctx, RedisModuleString **argv, int argc) {
 
     ReplyWithMapOrArray(ctx, REDISMODULE_POSTPONED_ARRAY_LEN, false);
     RedisModule_DictIteratorStop(iter);
+    pos = offset;
     iter = RedisModule_DictIteratorStartC(result, "^", NULL, 0);
     while ((currentKey = RedisModule_DictNextC(iter, &currentKeyLen, NULL)) != NULL) {
+        bool timed = (++pos & 63) == 0;
+        uint64_t mark = timed ? mgetNs() : 0;
         RedisModuleKey *key;
 
         const GetSeriesResult status =
@@ -2258,10 +2289,12 @@ int TSDB_mget(RedisModuleCtx *ctx, RedisModuleString **argv, int argc) {
                       REDISMODULE_READ,
                       GetSeriesFlags_SilentOperation);
 
+        if (timed) openNs += mgetNs() - mark;
         if (status != GetSeriesResult_Success) {
             continue;
         }
 
+        if (timed) mark = mgetNs();
         if (!_ReplyMap(ctx)) {
             RedisModule_ReplyWithArray(ctx, 3);
         }
@@ -2276,6 +2309,10 @@ int TSDB_mget(RedisModuleCtx *ctx, RedisModuleString **argv, int argc) {
         } else {
             ReplyWithMapOrArray(ctx, 0, false);
         }
+        if (timed) {
+            replyNs += mgetNs() - mark;
+            mark = mgetNs();
+        }
         // LATEST is ignored for a series that is not a compaction.
         bool should_finalize_last_bucket = should_finalize_last_bucket_get(args.latest, series);
         if (should_finalize_last_bucket) {
@@ -2287,11 +2324,24 @@ int TSDB_mget(RedisModuleCtx *ctx, RedisModuleString **argv, int argc) {
             } else {
                 ReplyWithSeriesLastDatapoint(ctx, series);
             }
+        } else if (timed) {
+            bool present = SeriesGetNumSamples(series) != 0;
+            timestamp_t timestamp = present ? series->lastTimestamp : 0;
+            double value = present ? series->lastValue : 0;
+            __asm__ volatile("" : : "m"(timestamp), "m"(value) : "memory");
+            uint64_t split = mgetNs();
+            readNs += split - mark;
+            if (present) ReplyWithSample(ctx, timestamp, value);
+            else RedisModule_ReplyWithArray(ctx, 0);
+            replyNs += mgetNs() - split;
+            timedKeys++;
         } else {
             ReplyWithSeriesLastDatapoint(ctx, series);
         }
         replylen++;
+        if (timed) mark = mgetNs();
         RedisModule_CloseKey(key);
+        if (timed) openNs += mgetNs() - mark;
     }
 
 exit:
@@ -2302,6 +2352,13 @@ exit:
     RedisModule_FreeDict(ctx, result);
     MGetArgs_Free(&args);
     free(limitLabelsStr);
+    resultKeys += replylen;
+    window[3] = mgetNs();
+    if (!phaseWindows) phaseWindows = fopen("mget-windows.bin", "wb");
+    if (phaseWindows) {
+        fwrite(window, sizeof(window), 1, phaseWindows);
+        fflush(phaseWindows);
+    }
     return exitStatus;
 }
 

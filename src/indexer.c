@@ -25,6 +25,7 @@ static uint64_t scans, lookups, minLookups = UINT64_MAX, maxLookups, searchUsec;
 void MgetIndexInfo(RedisModuleInfoCtx *ctx, int forCrashReport) {
     (void)forCrashReport;
     if (RedisModule_InfoAddSection(ctx, "mget_probe") != REDISMODULE_OK) return;
+    MgetPhaseInfo(ctx);
     RedisModule_InfoAddFieldULongLong(ctx, "probe_scans", scans);
     RedisModule_InfoAddFieldULongLong(ctx, "probe_lookups", lookups);
     RedisModule_InfoAddFieldULongLong(ctx, "probe_min", minLookups);

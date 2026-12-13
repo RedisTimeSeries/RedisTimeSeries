@@ -75,6 +75,7 @@ void RemoveAllIndexedMetrics_generic(RedisModuleDict *_labelsIndex,
                                      RedisModuleDict **_tsLabelIndex);
 int IsKeyIndexed(RedisModuleString *ts_key);
 size_t IndexMemUsage(RedisModuleString *ts_key);
+void MgetPhaseInfo(RedisModuleInfoCtx *ctx);
 void MgetIndexInfo(RedisModuleInfoCtx *ctx, int forCrashReport);
 RedisModuleDict *MgetQueryIndex(RedisModuleCtx *ctx, QueryPredicate *predicates, size_t count,
                                 bool *permissionError);

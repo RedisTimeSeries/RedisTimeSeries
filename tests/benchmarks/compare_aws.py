@@ -319,7 +319,7 @@ def run_remote_runner():
             selector = '-a -C ' + shlex.quote(cpus)
             if role == 'server':
                 selector = '-p "$(redis-cli -p ' + str(inv['port']) + ' --raw INFO server | sed -n \'s/^process_id://p\' | tr -d \'[:space:]\')"'
-            shell(role, 'set -e; perf=$(cat /tmp/mrange-perf-path); nohup "$perf" record -e cpu-clock -F 99 '
+            shell(role, 'set -e; perf=$(cat /tmp/mrange-perf-path); nohup "$perf" record -k mono -e cpu-clock -F 199 '
                   + selector + ' -o /tmp/comparison.data </dev/null >/tmp/comparison-perf.log 2>&1 & echo $! >/tmp/comparison.pid')
         def snapshot(role):
             return json.loads(shell(role, 'python3 -c ' + shlex.quote(script) + ' ' + shlex.join(
@@ -330,6 +330,12 @@ def run_remote_runner():
                            '"$(cat /tmp/mrange-perf-path)" report --stdio --percent-limit 0.5 '
                            '--sort comm,dso,symbol -i /tmp/comparison.data')
             Path('perf-'+role+'.txt').write_text(report)
+            if role == 'server':
+                pid = shell(role, 'redis-cli -p ' + str(inv['port']) + ' --raw INFO server').split('process_id:')[1].splitlines()[0].strip()
+                script = Path(__file__).with_name('mget_owner.py').read_text()
+                # Keep raw samples available even when a perf version formats fields differently.
+                data = shell(role, 'python3 -c ' + shlex.quote(script) + ' ' + str(int(pid)) + ' "$(cat /tmp/mrange-perf-path)" 2>&1 || true')
+                Path('mget-owner.txt').write_text(data)
         roles = ('server','client')
         with ThreadPoolExecutor(2) as pool:
             list(pool.map(start, roles))
