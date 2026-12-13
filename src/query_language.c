@@ -765,8 +765,8 @@ int parseRangeArguments(RedisModuleCtx *ctx,
                     ctx, "TSDB: BUCKETTIMESTAMP parameter can only be used with AGGREGATION");
                 goto error_free_classes;
             } else if (RMUtil_StringEqualsCaseC(opts_argv[i], "EMPTY")) {
-                RTS_ReplyGeneralError(
-                    ctx, "TSDB: EMPTY parameter can only be used with AGGREGATION");
+                RTS_ReplyGeneralError(ctx,
+                                      "TSDB: EMPTY parameter can only be used with AGGREGATION");
                 goto error_free_classes;
             }
         }
