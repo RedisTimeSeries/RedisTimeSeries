@@ -18,6 +18,33 @@
 #include <string.h>
 #include <rmutil/alloc.h>
 
+// Debug counters for the synchronous standalone MGET index scan.
+static _Thread_local uint64_t lookupCount;
+static uint64_t scans, lookups, minLookups = UINT64_MAX, maxLookups, searchUsec;
+
+void MgetIndexInfo(RedisModuleInfoCtx *ctx, int forCrashReport) {
+    (void)forCrashReport;
+    if (RedisModule_InfoAddSection(ctx, "mget_probe") != REDISMODULE_OK) return;
+    RedisModule_InfoAddFieldULongLong(ctx, "probe_scans", scans);
+    RedisModule_InfoAddFieldULongLong(ctx, "probe_lookups", lookups);
+    RedisModule_InfoAddFieldULongLong(ctx, "probe_min", minLookups);
+    RedisModule_InfoAddFieldULongLong(ctx, "probe_max", maxLookups);
+    RedisModule_InfoAddFieldULongLong(ctx, "probe_usec", searchUsec);
+}
+
+RedisModuleDict *MgetQueryIndex(RedisModuleCtx *ctx, QueryPredicate *predicates,
+                                size_t count, bool *permissionError) {
+    lookupCount = 0;
+    uint64_t start = RedisModule_MonotonicMicroseconds();
+    RedisModuleDict *result = QueryIndex(ctx, predicates, count, permissionError);
+    searchUsec += RedisModule_MonotonicMicroseconds() - start;
+    scans++;
+    lookups += lookupCount;
+    if (lookupCount < minLookups) minLookups = lookupCount;
+    if (lookupCount > maxLookups) maxLookups = lookupCount;
+    return result;
+}
+
 RedisModuleDict *labelsIndex;  // maps label to it's ts keys.
 RedisModuleDict *tsLabelIndex; // maps ts_key to it's dict in labelsIndex
 extern bool isReshardTrimming, isAsmTrimming, isAsmImporting;
@@ -368,6 +395,7 @@ void GetPredicateKeysDicts(RedisModuleCtx *ctx,
         *dicts_size = 1;
         index_key = RedisModule_CreateStringPrintf(
             ctx, K_PREFIX, RedisModule_StringPtrLen(predicate->key, &_s));
+        lookupCount++;
         (*dicts)[0] = RedisModule_DictGet(labelsIndex, index_key, NULL);
         RedisModule_FreeString(ctx, index_key);
 
@@ -388,6 +416,7 @@ void GetPredicateKeysDicts(RedisModuleCtx *ctx,
     for (size_t i = 0; i < predicate->valueListCount; ++i) {
         value = RedisModule_StringPtrLen(predicate->valuesList[i], &_s);
         index_key = RedisModule_CreateStringPrintf(ctx, KV_PREFIX, key, value);
+        lookupCount++;
         (*dicts)[i] = RedisModule_DictGet(labelsIndex, index_key, NULL);
         RedisModule_FreeString(ctx, index_key);
     }
@@ -451,6 +480,7 @@ static bool _isKeySatisfyAllPredicates(RedisModuleCtx *ctx,
             }
 
             int doesNotExist = 0;
+            lookupCount++;
             RedisModule_DictGetC(curDict, (char *)currentKey, currentKeyLen, &doesNotExist);
             if (!doesNotExist) {
                 found = true;

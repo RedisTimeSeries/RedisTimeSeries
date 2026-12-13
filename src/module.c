@@ -2194,7 +2194,7 @@ int TSDB_mget(RedisModuleCtx *ctx, RedisModuleString **argv, int argc) {
     }
 
     bool hasPermissionError = false;
-    RedisModuleDict *result = QueryIndex(
+    RedisModuleDict *result = MgetQueryIndex(
         ctx, args.queryPredicates->list, args.queryPredicates->count, &hasPermissionError);
 
     if (hasPermissionError) {
@@ -2704,6 +2704,8 @@ int RedisModule_OnLoad(RedisModuleCtx *ctx, RedisModuleString **argv, int argc) 
         REDISMODULE_ERR) {
         return REDISMODULE_ERR;
     }
+
+    if (RedisModule_RegisterInfoFunc(ctx, MgetIndexInfo) != REDISMODULE_OK) return REDISMODULE_ERR;
 
     if (RedisModule_RegisterDefragFunc == NULL)
         RedisModule_RegisterDefragFunc = Stub_RegisterDefragFunc;

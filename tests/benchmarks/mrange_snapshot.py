@@ -20,6 +20,9 @@ for c in cpus.split(','):
     times = fields(proc/'stat', name)[0]
     out['cores'][c] = dict(wait_ns=int(sched[-2]), runtime_ns=int(sched[-3]), steal_ticks=int(times[7]))
 if role == 'server':
+    info = cli('INFO','modules')
+    out['index'] = {k: int(v) for k,v in (line.split(':',1) for line in info.splitlines() if line.startswith('timeseries_probe_'))}
+    assert 'timeseries_probe_scans' in out['index'], info
     stats = cli('INFO','commandstats')
     line = next((s.split(':',1)[1] for s in stats.splitlines() if s.lower().startswith('cmdstat_'+operation+':')), '')
     out['command'] = dict(x.split('=') for x in line.split(',') if x)

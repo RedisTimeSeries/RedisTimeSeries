@@ -177,7 +177,6 @@ def run_one(spec, module, directory, datasets, inventory, key, remote_config):
             raise ValueError(f'Redis did not load the expected module: {remote_module}')
         if not checksum.split() or checksum.split()[0] != module_sha:
             raise ValueError(f'Remote module SHA256 does not match local build: {remote_module}')
-        measure_core_windows(directory, inventory, key, cli)
         measurements = {}
         raw = list(directory.glob('*.json'))
         if len(raw) != 1:
