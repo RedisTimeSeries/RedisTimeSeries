@@ -12,7 +12,7 @@ from includes import *
 def test_ooo(self):
     with Env().getClusterConnectionIfNeeded() as r:
         quantity = 50001
-        type_list = ['', 'UNCOMPRESSED']
+        type_list = ['COMPRESSED', 'UNCOMPRESSED']
         for chunk_type in type_list:
             r.execute_command('ts.create', 'no_ooo', chunk_type, 'CHUNK_SIZE', 136, 'DUPLICATE_POLICY', 'BLOCK')
             r.execute_command('ts.create', 'ooo', chunk_type, 'CHUNK_SIZE', 136, 'DUPLICATE_POLICY', 'LAST')
@@ -73,7 +73,7 @@ def test_ooo_split(self):
     with Env().getClusterConnectionIfNeeded() as r:
         quantity = 5000
 
-        type_list = ['', 'UNCOMPRESSED']
+        type_list = ['COMPRESSED', 'UNCOMPRESSED']
         for chunk_type in type_list:
             r.execute_command('ts.create', 'split', chunk_type)
             r.execute_command('ts.add', 'split', quantity, 42)

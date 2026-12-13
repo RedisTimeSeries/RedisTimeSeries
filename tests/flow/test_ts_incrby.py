@@ -302,12 +302,9 @@ def test_incrby_create_with_key_named_labels_replicates_correctly():
 
 
 def test_incrby_create_with_key_named_ignore_replicates_correctly():
-    # A key literally named "IGNORE" (case-insensitively) makes
-    # parseIgnoreArgs match the key instead of a real IGNORE clause, so its
-    # two operands land right after the key. Inserting the resolved
-    # TIMESTAMP at a fixed index would shift those operands and break
-    # replica/AOF parsing entirely - this is why the insert must stay
-    # gated on an actual LABELS clause (labelsLoc > 2) instead.
+    # A key literally named "IGNORE" must not be taken for the IGNORE keyword,
+    # and a real IGNORE clause after it must still parse, on the primary and
+    # on replicas (which get the command with the resolved TIMESTAMP appended).
     if not Env().useSlaves:
         Env().skip()
     Env().skipOnCluster()
@@ -316,8 +313,11 @@ def test_incrby_create_with_key_named_ignore_replicates_correctly():
     warmup_key = 'incrby_key_named_ignore_warmup'
     _wait_for_replica_online(env, warmup_key)
     with env.getConnection() as master:
-        master.execute_command('ts.incrby', key, 1, 5)
+        master.execute_command('ts.incrby', key, 1, 'IGNORE', 10, 5)
         master_sample = master.execute_command('ts.get', key)
+        info = _get_ts_info(master, key)
+        env.assertEqual(info.ignore_max_time_diff, 10)
+        env.assertEqual(float(info.ignore_max_val_diff), 5.0)
     _wait_for_replica_key(env, key, 'initial ts.incrby')
     with env.getSlaveConnection() as slave:
         slave_sample = slave.execute_command('ts.get', key)

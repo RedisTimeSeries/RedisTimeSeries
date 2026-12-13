@@ -67,7 +67,7 @@ class testDuplicationPolicyTests():
         with self.env.getClusterConnectionIfNeeded() as r:
             key = 'tester'
 
-            for chunk_type in ['', 'UNCOMPRESSED']:
+            for chunk_type in ['COMPRESSED', 'UNCOMPRESSED']:
                 r.execute_command('TS.CREATE', key, chunk_type)
                 date_ranges = _fill_data(r, key)
                 overrided_ts = date_ranges[0][0] + 10

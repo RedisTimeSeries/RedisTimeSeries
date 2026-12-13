@@ -1034,9 +1034,8 @@ def test_agg_twa():
 def test_series_ordering():
     with Env().getClusterConnectionIfNeeded() as r:
         sample_len = 1024
-        chunk_size = 4
 
-        r.execute_command("ts.create", 'test_key', 0, chunk_size)
+        r.execute_command("ts.create", 'test_key')
         for i in range(sample_len):
             r.execute_command("ts.add", 'test_key', i, i)
 
@@ -1715,7 +1714,7 @@ def test_latest_flag_with_deleted_source():
 
         # Delete src, recreate it and query with LATEST flag
         assert r.execute_command('DEL', src)
-        assert r.execute_command('TS.CREATE', src, '100', '100')
+        assert r.execute_command('TS.CREATE', src)
         assert r.execute_command('TS.RANGE', dst, '-', '+', 'LATEST', 'AGGREGATION', 'sum', 10) == []
         assert r.execute_command('TS.REVRANGE', dst, '-', '+', 'LATEST', 'AGGREGATION', 'sum', 10) == []
         # Delete src, recreate it with a sample in it and query with LATEST flag
@@ -1734,7 +1733,7 @@ def test_latest_flag_with_deleted_source():
 
         # Delete src, recreate it and query with LATEST flag
         assert r.execute_command('DEL', src)
-        assert r.execute_command('TS.CREATE', src, '100', '100')
+        assert r.execute_command('TS.CREATE', src)
         assert r.execute_command('TS.RANGE', dst, '-', '+', 'LATEST', 'AGGREGATION', 'sum', 10) != []
         assert r.execute_command('TS.GET', dst, 'LATEST') != []
         # Delete src, recreate it with a sample in it and query with LATEST flag
