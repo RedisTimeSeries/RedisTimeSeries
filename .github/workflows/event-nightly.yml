@@ -42,17 +42,26 @@ jobs:
         run: |
           python -m pip install -r tests/benchmarks/requirements.txt
           VERSION=0.14.8 ./deps/readies/bin/getterraform
-      - name: Build the instrumented module once for all six measurements
+      - name: Build the instrumented module at the previous revision for ten pairs
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y build-essential cmake libclang-dev autoconf automake libtool pkg-config libssl-dev
+          module_rev=213c5cd9e47002debf6cd423f7626048b9ca461f
+          git fetch --depth=1 origin "$module_rev"
+          git checkout --detach "$module_rev"
           make -j"$(nproc)" build
+          echo "6229d482b6342e88969dcffc458d975e8b4f6d3f5171ec5db3bfb40f97b9c48a  bin/linux-x64-release/redistimeseries.so" | sha256sum -c -
+          git checkout --detach "$GITHUB_SHA"
           mkdir -p nightly-bundle/master/bin/linux-x64-release nightly-bundle/master/tests
           cp bin/linux-x64-release/redistimeseries.so nightly-bundle/master/bin/linux-x64-release/
           cp -R tests/benchmarks nightly-bundle/master/tests/
           sha=$(sha256sum bin/linux-x64-release/redistimeseries.so | cut -d' ' -f1)
-          jq -n --arg sha "$sha" --arg rev "$GITHUB_SHA" '{modules:{master:$sha,baseline:$sha},revisions:{master:$rev,baseline:$rev},shards:[["scaling-ts_mget_100K-series-tsbs-devops.yml"]]}' > nightly-bundle/plan.json
+          jq -n --arg sha "$sha" --arg rev "$module_rev" '{modules:{master:$sha,baseline:$sha},revisions:{master:$rev,baseline:$rev},shards:[["scaling-ts_mget_100K-series-tsbs-devops.yml"]]}' > nightly-bundle/plan.json
 
+      - uses: actions/upload-artifact@v6
+        with:
+          name: mget-instrumented-module
+          path: nightly-bundle/master/bin/linux-x64-release/redistimeseries.so
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v6
         with:
@@ -80,7 +89,7 @@ jobs:
             --private-key "$RUNNER_TEMP/benchmark.pem" \
             --baseline-dir nightly-bundle/master --master-dir nightly-bundle/master \
             --plan nightly-bundle/plan.json --shard ${{ matrix.shard }} \
-            --output nightly-results/shard-${{ matrix.shard }} --pairs 3
+            --output nightly-results/shard-${{ matrix.shard }} --pairs 10
 
       - name: Tear down AWS resources even after benchmark failures
         if: always()

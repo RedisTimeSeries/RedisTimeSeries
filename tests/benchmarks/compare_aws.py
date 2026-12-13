@@ -280,7 +280,7 @@ def main():
     parser.add_argument('--master-dir', type=Path)
     parser.add_argument('--output', type=Path)
     parser.add_argument('--plan', type=Path)
-    parser.add_argument('--pairs', type=int, choices=range(1, 5),
+    parser.add_argument('--pairs', type=int, choices=range(1, 11),
                         help='Fixed number of measurement pairs; overrides conditional retries')
     parser.add_argument('--max-retries', type=int, choices=range(4), default=3)
     parser.add_argument('--shard', type=int, default=0)
