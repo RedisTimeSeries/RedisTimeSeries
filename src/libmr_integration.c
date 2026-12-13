@@ -144,6 +144,18 @@ static void StringListRecord_Free(void *base);
 static Record *RedisStringRecord_Create(RedisModuleString *str);
 static bool MR_RecordWasRejected(MRRecordType *recordType, Record *record);
 
+MRRecordType *MR_RecordTypeFromObjectType(MRObjectType *objectType,
+                                          MRRecordType *const *recordTypes,
+                                          size_t numRecordTypes) {
+    for (size_t i = 0; i < numRecordTypes; ++i) {
+        MRRecordType *recordType = recordTypes[i];
+        if (recordType && objectType == &recordType->type) {
+            return recordType->type.deserialize ? recordType : NULL;
+        }
+    }
+    return NULL;
+}
+
 /* LibMR's record decoder assumes the wire ID is registered and asserts if the
  * record payload decoder reports an error. Validate the header and handle both
  * cases here so malformed inter-shard data cannot reach those assumptions. */
@@ -160,7 +172,15 @@ static Record *MR_RecordDeserializeSafe(ReaderSerializationCtx *sctx, MRError **
     }
 
     *sctx = header;
-    MRRecordType *recordType = (MRRecordType *)objectType;
+    MRRecordType *recordTypes[] = { ListRecordType,      MapRecordType,        StringRecordType,
+                                    NullRecordType,      SeriesRecordType,     LongRecordType,
+                                    DoubleRecordType,    SlotRangesRecordType, SeriesListRecordType,
+                                    StringListRecordType };
+    MRRecordType *recordType = MR_RecordTypeFromObjectType(
+        objectType, recordTypes, sizeof(recordTypes) / sizeof(*recordTypes));
+    if (unlikely(!recordType)) {
+        return NULL;
+    }
     Record *record = recordType->type.deserialize(sctx, error);
     if (unlikely(*error || !record)) {
         if (record) {

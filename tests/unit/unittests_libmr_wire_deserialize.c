@@ -183,6 +183,26 @@ static void wire_put_buf(WireBuf *w, const char *data, size_t len) {
     MR_SerializationCtxWriteBuffer(&w->writer, data, len, &err);
 }
 
+static void *wire_stub_object_deserialize(ReaderSerializationCtx *sctx, MRError **error) {
+    (void)sctx;
+    (void)error;
+    return NULL;
+}
+
+MU_TEST(test_recordTypeFromObjectType_rejects_non_records_and_null_decoders) {
+    MRRecordType recordType = { .type = { .deserialize = wire_stub_object_deserialize } };
+    MRRecordType recordTypeWithoutDecoder = { 0 };
+    MRObjectType nonRecordType = { .deserialize = wire_stub_object_deserialize };
+    MRRecordType *recordTypes[] = { &recordType, &recordTypeWithoutDecoder };
+
+    mu_assert(MR_RecordTypeFromObjectType(&recordType.type, recordTypes, 2) == &recordType,
+              "a registered record with a decoder must be accepted");
+    mu_assert(MR_RecordTypeFromObjectType(&recordTypeWithoutDecoder.type, recordTypes, 2) == NULL,
+              "a registered record without a decoder must be rejected");
+    mu_assert(MR_RecordTypeFromObjectType(&nonRecordType, recordTypes, 2) == NULL,
+              "a registered non-record object must be rejected");
+}
+
 /* ---------------------------------------------------------------- MR_ownedBufferFrom --------- */
 
 MU_TEST(test_ownedBufferFrom_rejects_declared_length_past_buffer) {
@@ -501,6 +521,7 @@ MU_TEST(test_seriesRecord_accepts_a_well_formed_record) {
 }
 
 MU_TEST_SUITE(libmr_wire_deserialize_test_suite) {
+    MU_RUN_TEST(test_recordTypeFromObjectType_rejects_non_records_and_null_decoders);
     MU_RUN_TEST(test_ownedBufferFrom_rejects_declared_length_past_buffer);
     MU_RUN_TEST(test_ownedBufferFrom_reads_a_well_formed_buffer);
     MU_RUN_TEST(test_uncompressed_MRDeserialize_rejects_num_samples_past_buffer);
