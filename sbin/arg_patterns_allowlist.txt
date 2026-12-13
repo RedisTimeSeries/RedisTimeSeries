@@ -221,8 +221,3 @@ format-s | src/tsdb.c | "%s",
 format-s | src/tsdb.c | "%s",
 format-s | src/tsdb.c | "%s",
 format-s | src/tsdb.c | "%s",
-
-## option presence check scoped to the options before FILTER, so GROUPBY labels are not matched (MOD-22015)
-arg-index | src/query_language.c | int filter = RMUtil_ArgIndex("FILTER", opts_argv, opts_argc);
-arg-index | src/query_language.c | if (RMUtil_ArgIndex("BUCKETTIMESTAMP", opts_argv, n) > 0) {
-arg-index | src/query_language.c | if (RMUtil_ArgIndex("EMPTY", opts_argv, n) > 0) {

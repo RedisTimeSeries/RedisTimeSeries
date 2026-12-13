@@ -54,10 +54,17 @@ class testQueryArgErrors:
             (('TS.MRANGE', '-', '+'), 'wrong number of arguments'),
             (('TS.MRANGE', '-', '+', 'BUCKETTIMESTAMP', 'mid', 'FILTER', 'name=q'),
              'BUCKETTIMESTAMP parameter can only be used with AGGREGATION'),
+            # COUNT ends the SELECTED_LABELS list, so EMPTY after it is the option.
+            (('TS.MRANGE', '-', '+', 'SELECTED_LABELS', 'name', 'COUNT', 1, 'EMPTY', 'FILTER', 'name=q'),
+             'EMPTY parameter can only be used with AGGREGATION'),
         ])
         # The rejected requests left nothing behind: a valid one still works.
         self.env.assertEqual(conn.execute_command('TS.MGET', 'FILTER', 'name=q'),
                              [['{q}:src', [], [1, '1']]])
-        # A GROUPBY label named like an AGGREGATION option is not taken for that option.
+        # A SELECTED_LABELS or GROUPBY label named like an AGGREGATION option is not taken for
+        # that option.
+        self.env.assertEqual(
+            conn.execute_command('TS.MRANGE', '-', '+', 'SELECTED_LABELS', 'name', 'empty', 'FILTER', 'name=q'),
+            [['{q}:src', [['name', 'q'], ['empty', 'e']], [[1, '1']]]])
         res = conn.execute_command('TS.MRANGE', '-', '+', 'FILTER', 'name=q', 'GROUPBY', 'empty', 'REDUCE', 'max')
         self.env.assertEqual((res[0][0], res[0][-1]), ('empty=e', [[1, '1']]))
