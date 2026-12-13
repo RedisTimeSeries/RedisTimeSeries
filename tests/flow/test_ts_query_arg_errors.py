@@ -14,7 +14,7 @@ class testQueryArgErrors:
     def __init__(self):
         self.env = Env(decodeResponses=True)
         self.env.getClusterConnectionIfNeeded().execute_command(
-            'TS.ADD', '{q}:src', 1, 1, 'LABELS', 'name', 'q')
+            'TS.ADD', '{q}:src', 1, 1, 'LABELS', 'name', 'q', 'empty', 'e')
 
     def _assert_errors(self, conn, cases):
         for args, msg in cases:
@@ -35,6 +35,10 @@ class testQueryArgErrors:
              'Too many aggregation types'),
             (('TS.RANGE', '{q}:src', '-', '+', 'FILTER_BY_TS', 'abc'),
              'FILTER_BY_TS one or more arguments are missing'),
+            (('TS.RANGE', '{q}:src', '-', '+', 'BUCKETTIMESTAMP', 'nonsense'),
+             'BUCKETTIMESTAMP parameter can only be used with AGGREGATION'),
+            (('TS.REVRANGE', '{q}:src', '-', '+', 'EMPTY'),
+             'EMPTY parameter can only be used with AGGREGATION'),
         ])
         # The rejected requests left nothing behind: a valid one still works.
         self.env.assertEqual(conn.execute_command('TS.RANGE', '{q}:src', '-', '+'), [[1, '1']])
@@ -48,7 +52,12 @@ class testQueryArgErrors:
             (('TS.MGET', 'FILTER', '!=('), 'failed parsing labels'),
             (('TS.MGET', 'FILTER'), 'wrong number of arguments'),
             (('TS.MRANGE', '-', '+'), 'wrong number of arguments'),
+            (('TS.MRANGE', '-', '+', 'BUCKETTIMESTAMP', 'mid', 'FILTER', 'name=q'),
+             'BUCKETTIMESTAMP parameter can only be used with AGGREGATION'),
         ])
         # The rejected requests left nothing behind: a valid one still works.
         self.env.assertEqual(conn.execute_command('TS.MGET', 'FILTER', 'name=q'),
                              [['{q}:src', [], [1, '1']]])
+        # A GROUPBY label named like an AGGREGATION option is not taken for that option.
+        res = conn.execute_command('TS.MRANGE', '-', '+', 'FILTER', 'name=q', 'GROUPBY', 'empty', 'REDUCE', 'max')
+        self.env.assertEqual((res[0][0], res[0][-1]), ('empty=e', [[1, '1']]))

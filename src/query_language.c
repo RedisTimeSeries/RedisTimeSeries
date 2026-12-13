@@ -739,6 +739,22 @@ int parseRangeArguments(RedisModuleCtx *ctx,
         }
     }
 
+    // BUCKETTIMESTAMP and EMPTY belong to the AGGREGATION clause, like ALIGN. Search only the
+    // options before FILTER, so a GROUPBY label with one of these names is not matched.
+    if (args.aggregationArgs.numClasses == 0) {
+        int filter = RMUtil_ArgIndex("FILTER", opts_argv, opts_argc);
+        int n = filter > 0 ? filter : opts_argc;
+        if (RMUtil_ArgIndex("BUCKETTIMESTAMP", opts_argv, n) > 0) {
+            RTS_ReplyGeneralError(
+                ctx, "TSDB: BUCKETTIMESTAMP parameter can only be used with AGGREGATION");
+            goto error_free_classes;
+        }
+        if (RMUtil_ArgIndex("EMPTY", opts_argv, n) > 0) {
+            RTS_ReplyGeneralError(ctx, "TSDB: EMPTY parameter can only be used with AGGREGATION");
+            goto error_free_classes;
+        }
+    }
+
     if (parseFilterByValueArgument(ctx, opts_argv, opts_argc, &args.filterByValueArgs) ==
         TSDB_ERROR) {
         goto error_free_classes;
