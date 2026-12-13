@@ -1,6 +1,7 @@
 #include "generic_chunk.h"
 
 #include "chunk.h"
+#include "common.h"
 #include "compressed_chunk.h"
 
 #include <ctype.h>
@@ -144,11 +145,30 @@ long long MR_SerializationCtxReadLongLongWrapper(ReaderSerializationCtx *sctx) {
     return MR_SerializationCtxReadLongLong(sctx, &err);
 }
 
+/* Returns NULL on a malformed or unreadable buffer; callers must treat NULL as a decode failure
+ * (*_MRDeserialize validate the result before using it). */
 char *MR_ownedBufferFrom(ReaderSerializationCtx *sctx, size_t *len) {
-    MRError *err;
+    MRError *err = NULL;
     size_t size = 0;
     const char *temp = MR_SerializationCtxReadBuffer(sctx, &size, &err);
-    char *ret = malloc(size);
+    /* An out-of-bounds read leaves `size` holding the length declared on the wire and returns NULL
+     * (LibMR deps/LibMR/src/utils/buffer.c), so neither value may be used before this check. */
+    if (temp == NULL || err) {
+        if (err) {
+            MR_ErrorFree(err);
+        }
+        if (len != NULL) {
+            *len = 0;
+        }
+        return NULL;
+    }
+    char *ret = rts_try_alloc(size > 0 ? size : 1);
+    if (ret == NULL) {
+        if (len != NULL) {
+            *len = 0;
+        }
+        return NULL;
+    }
     memcpy(ret, temp, size);
     if (len != NULL) {
         *len = size;

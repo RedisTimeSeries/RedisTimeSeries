@@ -55,12 +55,14 @@ typedef struct ListRecord
 {
     Record base;
     Record **records;
+    bool malformed;
 } ListRecord;
 
 typedef struct MapRecord
 {
     Record base;
     Record **records;
+    bool malformed;
 } MapRecord;
 
 typedef struct SeriesRecord
@@ -73,6 +75,7 @@ typedef struct SeriesRecord
     size_t labelsCount;
     Chunk_t **chunks;
     size_t chunkCount;
+    bool malformed;
 } SeriesRecord;
 
 typedef struct DoubleRecord
@@ -152,6 +155,9 @@ Series *SeriesRecord_IntoSeries(SeriesRecord *record);
 int register_mr(RedisModuleCtx *ctx, long long numThreads);
 int LibMR_ResizeExecutionThreadPoolIfUnstarted(long long numThreads);
 bool LibMR_IsInitialized();
+MRRecordType *MR_RecordTypeFromObjectType(MRObjectType *objectType,
+                                          MRRecordType *const *recordTypes,
+                                          size_t numRecordTypes);
 bool IsMRCluster();
 
 #endif // REDIS_TIMESERIES_CLEAN_MR_INTEGRATION_H
