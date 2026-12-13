@@ -1312,7 +1312,7 @@ int TSDB_alter(RedisModuleCtx *ctx, RedisModuleString **argv, int argc) {
         IndexMetric(keyName, series->labels, series->labelsCount);
     }
 
-    if (RMUtil_ArgIndex("IGNORE", argv, argc) > 0) {
+    if (RMUtil_ArgIndex("IGNORE", argv + 2, argc - 2) >= 0) {
         series->ignoreMaxTimeDiff = cCtx.ignoreMaxTimeDiff;
         series->ignoreMaxValDiff = cCtx.ignoreMaxValDiff;
     }

@@ -250,8 +250,10 @@ int parseIgnoreArgs(RedisModuleCtx *ctx,
                     int argc,
                     long long int *ignoreMaxTimeDiff,
                     double *ignoreMaxValDiff) {
-    int idx = RMUtil_ArgIndex("IGNORE", argv, argc);
-    if (idx > 0) {
+    // Skip the command name and the key, so a key named "IGNORE" is not taken for the keyword.
+    int idx = RMUtil_ArgIndex("IGNORE", argv + 2, argc - 2);
+    if (idx >= 0) {
+        idx += 2;
         long long maxTimeDiff;
         double maxValDiff;
 
