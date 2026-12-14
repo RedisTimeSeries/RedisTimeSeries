@@ -606,6 +606,9 @@ MU_TEST(test_queryPredicates_rejects_oversized_limit_labels) {
     wire_put_ll(&w, 0); // predicate count
     wire_put_ll(&w, 0); // withLabels
     wire_put_ll(&w, LIMIT_LABELS_SIZE + 1);
+    wire_put_ll(&w, 0); // startTimestamp
+    wire_put_ll(&w, 0); // endTimestamp
+    wire_put_ll(&w, 0); // latest (old format omits resp3)
     for (int i = 0; i < LIMIT_LABELS_SIZE + 1; i++) {
         wire_put_str(&w, "label");
     }
@@ -627,6 +630,9 @@ MU_TEST(test_queryPredicates_rejects_limit_labels_before_narrowing) {
     wire_put_ll(&w, 0);     // predicate count
     wire_put_ll(&w, 0);     // withLabels
     wire_put_ll(&w, 65536); // would narrow to zero in the unsigned-short field
+    wire_put_ll(&w, 0);     // startTimestamp
+    wire_put_ll(&w, 0);     // endTimestamp
+    wire_put_ll(&w, 0);     // latest (old format omits resp3)
     wire_put_empty_query_tail(&w);
     wire_buf_seal(&w);
     WireStubs saved = wire_install_stubs();
