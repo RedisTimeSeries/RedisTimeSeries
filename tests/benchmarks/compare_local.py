@@ -267,15 +267,16 @@ def record_attempt(pair, directory, attempt, max_retries=3, fixed_pairs=None):
     return True
 
 
-def run_pairs(specs, modules, output, run_fn, results, max_retries=3, abort_on=(), report_only_regressions=False, fixed_pairs=None):
+def run_pairs(specs, modules, output, run_fn, results, max_retries=3, abort_on=(), report_only_regressions=False, fixed_pairs=None, pairs_by_spec=None):
     if fixed_pairs is not None and fixed_pairs < 1:
         raise ValueError("Pair count must be positive")
     failed = False
     aborted = False
     baseline, candidate = modules
     for spec in specs:
+        pairs = pairs_by_spec[spec.name] if pairs_by_spec is not None else fixed_pairs
         attempts = []
-        for attempt in range(fixed_pairs if fixed_pairs is not None else max_retries + 1):
+        for attempt in range(pairs if pairs is not None else max_retries + 1):
             # Keep result keys in baseline/candidate order even when execution is reversed.
             pair = results["benchmarks"][spec.stem] = {label: {} for label in modules}
             order = list(modules) if attempt % 2 == 0 else list(reversed(modules))
@@ -293,13 +294,13 @@ def run_pairs(specs, modules, output, run_fn, results, max_retries=3, abort_on=(
                     pair[label] = {"error": str(error)}
                     print(f"ERROR: {error}", flush=True)
                 finally:
-                    if fixed_pairs is not None:
-                        pair[label]["fixed_pairs"] = fixed_pairs
+                    if pairs is not None:
+                        pair[label]["fixed_pairs"] = pairs
                     pair[label]["attempt_count"] = attempt + 1
                     pair[label]["run_seconds"] = round(time.monotonic() - started, 3)
                     (output / "comparison.json").write_text(json.dumps(results, indent=2) + "\n")
             attempts.append(pair)
-            if not record_attempt(pair, output / spec.stem, attempt, max_retries, fixed_pairs):
+            if not record_attempt(pair, output / spec.stem, attempt, max_retries, pairs):
                 break
         if len(attempts) > 1 and not any("error" in value for value in pair.values()):
             percent = median(100 * (item[candidate]["ops_per_sec"] - item[baseline]["ops_per_sec"])

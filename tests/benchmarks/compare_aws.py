@@ -235,7 +235,8 @@ def compare(args):
         return value
 
     return run_pairs(specs, modules, output, run, results,
-                     max_retries=args.max_retries, abort_on=(RemoteResetError,), fixed_pairs=args.pairs)
+                     max_retries=args.max_retries, abort_on=(RemoteResetError,), fixed_pairs=args.pairs,
+                     pairs_by_spec=plan.get('pairs_by_spec') if plan and args.pairs is None else None)
 
 
 def main():

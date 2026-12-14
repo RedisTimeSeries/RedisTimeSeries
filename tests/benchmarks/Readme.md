@@ -50,10 +50,10 @@ SMT siblings are reserved too. TSBS downloads its executable on each run, so its
 is pinned with `taskset` when constructed; memtier and redis-benchmark use wrappers.
 Affinity setup or cleanup failures stop measurements rather than mixing environments.
 
-Nightly always runs three measurement pairs per workload, regardless of the first
-result, alternating baseline/candidate and candidate/baseline. The report shows each
-side's median throughput and the median of the three paired percentage changes.
-There are no additional conditional retries in nightly.
+Nightly runs ten measurement pairs for `scaling-ts_mget_100K-series-tsbs-devops`
+and three for every other workload. Each pair alternates the execution order from
+the previous pair. The report shows each side's median throughput and the median
+of the percentage changes calculated within each pair.
 
 Event CI and local comparisons retain conditional retries: a first-pair difference
 greater than 5% in either direction triggers three additional paired attempts;

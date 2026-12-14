@@ -44,22 +44,30 @@ def estimated_seconds(spec):
     return 2 * float(parameters['requests']) / rate
 
 
-def make_plan(source, count):
+def make_plan(source, count, aws=False):
     if count < 1:
         raise ValueError('Shard count must be positive')
     specs = standalone_specs(source)
     if len(specs) < count:
         raise ValueError('Each shard must have at least one test')
     weights = {spec.name: estimated_seconds(spec) for spec in specs}
+    pairs_by_spec = {}
+    if aws:
+        for name in weights:
+            pairs_by_spec[name] = 10 if name == 'scaling-ts_mget_100K-series-tsbs-devops.yml' else 3
+            weights[name] *= pairs_by_spec[name]
     shards = [[] for _ in range(count)]
     totals = [0.0] * count
     for name in sorted(weights, key=lambda name: (-weights[name], name)):
         index = min(range(count), key=lambda index: totals[index])
         shards[index].append(name)
         totals[index] += weights[name]
-    return {'shards': shards, 'estimated_seconds': totals,
+    plan = {'shards': shards, 'estimated_seconds': totals,
             'excluded': {path.name: 'Requires a cluster topology' for path in sorted(source.glob('*.yml'))
                          if path.name != 'defaults.yml' and path not in specs}}
+    if aws:
+        plan['pairs_by_spec'] = pairs_by_spec
+    return plan
 
 
 def merge_results(plan, root, report_only_regressions=False):
@@ -217,7 +225,7 @@ def main():
     if args.command == 'plan':
         bundle = args.bundle.resolve()
         source = bundle / 'master/tests/benchmarks' if args.aws else bundle / 'suite'
-        plan = make_plan(source, args.shards)
+        plan = make_plan(source, args.shards, aws=args.aws)
         if args.aws:
             plan['labels'] = ['baseline', 'master']
             plan['publication'] = {

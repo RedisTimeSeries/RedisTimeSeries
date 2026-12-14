@@ -71,7 +71,7 @@ jobs:
             --private-key "$RUNNER_TEMP/benchmark.pem" \
             --baseline-dir nightly-bundle/baseline --master-dir nightly-bundle/master \
             --plan nightly-bundle/plan.json --shard ${{ matrix.shard }} \
-            --output nightly-results/shard-${{ matrix.shard }} --pairs 3
+            --output nightly-results/shard-${{ matrix.shard }}
 
       - name: Tear down AWS resources even after benchmark failures
         if: always()
