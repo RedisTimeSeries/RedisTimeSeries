@@ -17,8 +17,8 @@
  * in a unit build. As in unittests_rdb_load_oom.c this relies on the executable's copies of the
  * RedisModule_* symbols winning over the .so's.
  *
- * Malformed cases assert that decoding rejects the input without crashing or retaining partial
- * records. The well-formed cases guard against rejecting valid wire data.
+ * Malformed cases assert that decoding rejects the input without crashing. The well-formed cases
+ * guard against rejecting valid wire data.
  */
 
 #include "minunit.h"
@@ -182,6 +182,19 @@ static void wire_put_str(WireBuf *w, const char *s) {
 static void wire_put_buf(WireBuf *w, const char *data, size_t len) {
     MRError *err = NULL;
     MR_SerializationCtxWriteBuffer(&w->writer, data, len, &err);
+}
+
+/* Fields after limitLabels in the old (no resp3) QueryPredicates wire format. */
+static void wire_put_empty_query_tail(WireBuf *w) {
+    wire_put_ll(w, 0); // numAggClasses
+    wire_put_ll(w, 0); // aggTimeDelta
+    wire_put_ll(w, 0); // aggBucketTS
+    wire_put_ll(w, 0); // aggEmpty
+    wire_put_ll(w, 0); // alignment
+    wire_put_ll(w, 0); // timestampAlignment
+    wire_put_ll(w, 0); // filterByValueArgs.hasValue
+    wire_put_ll(w, 0); // filterByTSArgs.hasValue
+    wire_put_ll(w, 0); // excludeEmpty
 }
 
 static void *wire_stub_object_deserialize(ReaderSerializationCtx *sctx, MRError **error) {
@@ -539,7 +552,7 @@ MU_TEST(test_stringRecord_rejects_truncated_payload) {
 MU_TEST(test_mapRecord_rejects_count_past_buffer) {
     WireBuf w;
     wire_buf_init(&w);
-    wire_put_ll(&w, 1000000);
+    wire_put_ll(&w, LLONG_MAX); // would request an impossible pre-allocation without the cap
     wire_buf_seal(&w);
     MRError *error = NULL;
     MapRecord *record = MapRecord_Deserialize(&w.reader, &error);
@@ -553,7 +566,7 @@ MU_TEST(test_mapRecord_rejects_count_past_buffer) {
 MU_TEST(test_listRecord_rejects_count_past_buffer) {
     WireBuf w;
     wire_buf_init(&w);
-    wire_put_ll(&w, 1000000);
+    wire_put_ll(&w, LLONG_MAX); // would request an impossible pre-allocation without the cap
     wire_buf_seal(&w);
     MRError *error = NULL;
     ListRecord *record = ListRecord_Deserialize(&w.reader, &error);
@@ -564,22 +577,22 @@ MU_TEST(test_listRecord_rejects_count_past_buffer) {
     wire_buf_free(&w);
 }
 
-MU_TEST(test_queryPredicates_second_pass_rejects_truncated_label) {
+MU_TEST(test_queryPredicates_second_pass_rejects_truncated_tail) {
     WireBuf w;
     wire_buf_init(&w);
     wire_put_str(&w, "user");
     wire_put_ll(&w, 0);
     wire_put_ll(&w, 0);
-    wire_put_ll(&w, 1);
-    wire_put_ll(&w, 0);
-    wire_put_ll(&w, 0);
-    wire_put_ll(&w, 0);
-    wire_put_ll(&w, 2); /* invalid resp3 on pass one; missing label on pass two */
+    wire_put_ll(&w, 0); // limitLabelsSize
+    wire_put_ll(&w, 0); // startTimestamp
+    wire_put_ll(&w, 0); // endTimestamp
+    wire_put_ll(&w, 0); // latest
+    wire_put_ll(&w, 0); // resp3 on pass one, numAggClasses on pass two
     wire_buf_seal(&w);
     WireStubs saved = wire_install_stubs();
     MRError *error = NULL;
     void *record = QueryPredicates_ArgDeserialize(&w.reader, &error);
-    mu_assert(record == NULL, "both format passes must reject the malformed label");
+    mu_assert(record == NULL, "the second pass must reject a truncated tail");
     mu_assert(error == NULL, "reader error must be cleared before returning");
     mu_assert_int_eq(0, (int)wire_live_strings);
     wire_restore_stubs(saved);
@@ -593,11 +606,33 @@ MU_TEST(test_queryPredicates_rejects_oversized_limit_labels) {
     wire_put_ll(&w, 0); // predicate count
     wire_put_ll(&w, 0); // withLabels
     wire_put_ll(&w, LIMIT_LABELS_SIZE + 1);
+    for (int i = 0; i < LIMIT_LABELS_SIZE + 1; i++) {
+        wire_put_str(&w, "label");
+    }
+    wire_put_empty_query_tail(&w);
     wire_buf_seal(&w);
     WireStubs saved = wire_install_stubs();
     MRError *error = NULL;
     void *record = QueryPredicates_ArgDeserialize(&w.reader, &error);
     mu_assert(record == NULL, "limit label count above the cap must be rejected");
+    mu_assert_int_eq(0, (int)wire_live_strings);
+    wire_restore_stubs(saved);
+    wire_buf_free(&w);
+}
+
+MU_TEST(test_queryPredicates_rejects_limit_labels_before_narrowing) {
+    WireBuf w;
+    wire_buf_init(&w);
+    wire_put_str(&w, "user");
+    wire_put_ll(&w, 0);     // predicate count
+    wire_put_ll(&w, 0);     // withLabels
+    wire_put_ll(&w, 65536); // would narrow to zero in the unsigned-short field
+    wire_put_empty_query_tail(&w);
+    wire_buf_seal(&w);
+    WireStubs saved = wire_install_stubs();
+    MRError *error = NULL;
+    void *record = QueryPredicates_ArgDeserialize(&w.reader, &error);
+    mu_assert(record == NULL, "limit label count must be checked before narrowing");
     mu_assert_int_eq(0, (int)wire_live_strings);
     wire_restore_stubs(saved);
     wire_buf_free(&w);
@@ -653,8 +688,9 @@ MU_TEST_SUITE(libmr_wire_deserialize_test_suite) {
     MU_RUN_TEST(test_stringRecord_rejects_truncated_payload);
     MU_RUN_TEST(test_mapRecord_rejects_count_past_buffer);
     MU_RUN_TEST(test_listRecord_rejects_count_past_buffer);
-    MU_RUN_TEST(test_queryPredicates_second_pass_rejects_truncated_label);
+    MU_RUN_TEST(test_queryPredicates_second_pass_rejects_truncated_tail);
     MU_RUN_TEST(test_queryPredicates_rejects_oversized_limit_labels);
+    MU_RUN_TEST(test_queryPredicates_rejects_limit_labels_before_narrowing);
     MU_RUN_TEST(test_queryPredicates_rejects_oversized_predicate_count);
     MU_RUN_TEST(test_queryPredicates_rejects_negative_value_count);
     MU_RUN_TEST(test_ownedBufferFrom_rejects_declared_length_past_buffer);
