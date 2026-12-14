@@ -161,7 +161,7 @@ def run_one(spec, module, directory, datasets, inventory, key, remote_config):
         with (directory / 'runner.log').open('w') as log:
             try:
                 completed = subprocess.run(command, cwd=directory, env=env, stdout=log,
-                                           stderr=subprocess.STDOUT, timeout=1800)
+                                           stderr=subprocess.STDOUT, timeout=3900)
             except subprocess.TimeoutExpired as error:
                 raise RemoteResetError('Remote client timed out; stopping before another workload') from error
         if completed.returncode:
@@ -336,6 +336,25 @@ def run_remote_runner():
                 # Preserve samples and command boundaries for offline validation.
                 data = shell(role, 'python3 -c ' + shlex.quote(script) + ' ' + str(int(pid)) + ' "$(cat /tmp/mrange-perf-path)" 2>&1 || true')
                 Path('mget-owner.txt').write_text(data)
+        sampler = Path(__file__).with_name('mget_cpu_sample.py').read_text()
+        sample_command = 'python3 -c ' + shlex.quote(sampler) + ' ' + shlex.quote(inv['server_cpulist'])
+        shell('server', 'sysctl -qw kernel.sched_schedstats=1')
+        started = time.monotonic()
+        deadline = started + 1800
+        gate = dict(samples=[], waits=0, passed=False)
+        while True:
+            load = float(shell('server', sample_command))
+            now = time.monotonic()
+            gate['samples'].append(load)
+            gate['elapsed_seconds'] = now - started
+            gate['passed'] = now <= deadline and load < 80
+            Path('cpu-gate.txt').write_text(json.dumps(gate))
+            if gate['passed']:
+                break
+            if deadline - now < 36:
+                raise TimeoutError('No qualifying CPU sample within the 30-minute gate')
+            gate['waits'] += 1
+            time.sleep(30)
         roles = ('server','client')
         with ThreadPoolExecutor(2) as pool:
             list(pool.map(start, roles))

@@ -42,16 +42,16 @@ jobs:
         run: |
           python -m pip install -r tests/benchmarks/requirements.txt
           VERSION=0.14.8 ./deps/readies/bin/getterraform
-      - name: Build the instrumented module at the previous revision for ten pairs
+      - uses: actions/download-artifact@v7
+        with:
+          name: mget-instrumented-module
+          run-id: 49113779464
+          github-token: ${{ github.token }}
+          path: bin/linux-x64-release
+      - name: Verify and package the previous experiment's binary
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y build-essential cmake libclang-dev autoconf automake libtool pkg-config libssl-dev
           module_rev=213c5cd9e47002debf6cd423f7626048b9ca461f
-          git fetch --depth=1 origin "$module_rev"
-          git checkout --detach "$module_rev"
-          make -j"$(nproc)" build
           echo "6229d482b6342e88969dcffc458d975e8b4f6d3f5171ec5db3bfb40f97b9c48a  bin/linux-x64-release/redistimeseries.so" | sha256sum -c -
-          git checkout --detach "$GITHUB_SHA"
           mkdir -p nightly-bundle/master/bin/linux-x64-release nightly-bundle/master/tests
           cp bin/linux-x64-release/redistimeseries.so nightly-bundle/master/bin/linux-x64-release/
           cp -R tests/benchmarks nightly-bundle/master/tests/
