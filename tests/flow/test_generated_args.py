@@ -251,8 +251,6 @@ KNOWN_FAILURES = [
      'MOD-22012: TS.ADD ignores an invalid ON_DUPLICATE policy when it creates the series'),
     (r'drop: TS\.ADD (BLOCK|FIRST|LAST|MIN|MAX|SUM) after ON_DUPLICATE accepted wrote$',
      'MOD-22012: TS.ADD ignores ON_DUPLICATE without a policy when it creates the series'),
-    (r'invalid: TS\.RANGE \{a\}s - \+ (BUCKETTIMESTAMP -|EMPTY) accepted$',
-     'MOD-22015: BUCKETTIMESTAMP and EMPTY without AGGREGATION are ignored, ALIGN is rejected'),
     # No ticket of their own yet; the shared argument parser (MOD-21794 item 2) fixes them.
     (rf"variant: {_alt(_RANGES)} 20 -> '20\\x00x' accepted", 'MOD-21794: a bad FILTER_BY_TS value ends the list and is ignored'),
     (r"variant: TS\.[MN]?(REV)?RANGE ([-+] after BUCKETTIMESTAMP|start|end|mid|~) -> '([-+]|start|end|mid|~)\\x00x'"
