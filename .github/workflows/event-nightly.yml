@@ -9,6 +9,7 @@ on:
         options: [single, master]
         default: single
 env:
+  TF_VAR_server_instance_type: m5.12xlarge
   CLIENT_MODE: ${{ inputs.clients }}
 permissions:
   contents: read

@@ -108,6 +108,13 @@ command -v ss
         print(f"{host} benchmark CPUs: {settings[host]['cpulist']}", flush=True)
     inventory['server_cpulist'] = settings['server']['cpulist']
     inventory['client_cpulist'] = settings['client']['cpulist']
+    probe = Path(__file__).with_name('mget_pmu.py').read_text()
+    upload = 'printf %s ' + shlex.quote(probe) + ' > /tmp/mget_pmu.py'
+    check = 'sudo -n env LC_ALL=C python3 /tmp/mget_pmu.py check ' + inventory['server_cpulist']
+    _, evidence = remote_commands(inventory, key, [upload, check])
+    print('Verified hardware counters:', evidence, flush=True)
+    (output/'pmu-preflight.txt').write_text(evidence)
+
 
 
 def run_one(spec, module, directory, datasets, inventory, key, remote_config):
@@ -360,9 +367,13 @@ def run_remote_runner():
         with ThreadPoolExecutor(2) as pool:
             list(pool.map(start, roles))
             before = dict(zip(roles, pool.map(snapshot, roles)))
+            pid = shell('server', 'redis-cli -p ' + str(inv['port']) + ' --raw INFO server').split('process_id:')[1].splitlines()[0].strip()
+            shell('server', 'LC_ALL=C python3 /tmp/mget_pmu.py start ' + str(int(pid)))
             try:
                 result = original_run(ip, user, keyfile, remote_results, local_results, commands, *args, **kwargs)
             finally:
+                pmu = shell('server', 'LC_ALL=C python3 /tmp/mget_pmu.py stop ' + str(int(pid)))
+                Path('mget-pmu.txt').write_text(pmu)
                 after = dict(zip(roles, pool.map(snapshot, roles)))
                 Path('probe.txt').write_text(json.dumps(dict(before=before, after=after)))
                 list(pool.map(stop, roles))
