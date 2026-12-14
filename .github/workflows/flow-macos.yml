@@ -202,7 +202,9 @@ jobs:
         uses: ./.github/actions/run-tests
         with:
           use-venv: '1'
-          quick: ${{inputs.quick && '1' || '0'}}
+          # Intel legs run only the general variant: all 6 variants run serially on
+          # macOS and take ~4h40m on Intel, close to the 6h job limit.
+          quick: ${{ (inputs.quick || contains(matrix.os, 'intel')) && '1' || '0' }}
       - name: Capture test results
         if: ${{ always() && !inputs.build_only }}
         uses: ./.github/actions/capture-test-results
