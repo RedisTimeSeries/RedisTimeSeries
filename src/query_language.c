@@ -27,6 +27,17 @@ static const char *QUERY_TOKENS[] = {
     "FILTER",     "FILTER_BY_VALUE", "FILTER_BY_TS", "COUNT",   "EXCLUDEEMPTY",
 };
 
+// A QUERY_TOKENS word ends the SELECTED_LABELS list.
+static bool isQueryToken(RedisModuleString *arg) {
+    const char *c_str = RedisModule_StringPtrLen(arg, NULL);
+    for (int j = 0; j < QUERY_TOKEN_SIZE; ++j) {
+        if (strcasecmp(QUERY_TOKENS[j], c_str) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static int parseTimestamp(RedisModuleString *string, timestamp_t *out) {
     long long int timestamp_raw = 0;
     if (RedisModule_StringToLongLong(string, &timestamp_raw) != REDISMODULE_OK) {
@@ -739,6 +750,28 @@ int parseRangeArguments(RedisModuleCtx *ctx,
         }
     }
 
+    // BUCKETTIMESTAMP and EMPTY belong to the AGGREGATION clause, like ALIGN. Look only at
+    // option positions, so a label with one of these names is not matched: skip the
+    // SELECTED_LABELS list (it ends where parseLabelQuery ends it) and stop at FILTER, which
+    // GROUPBY follows.
+    if (args.aggregationArgs.numClasses == 0) {
+        for (int i = 1; i < opts_argc && !RMUtil_StringEqualsCaseC(opts_argv[i], "FILTER"); i++) {
+            if (RMUtil_StringEqualsCaseC(opts_argv[i], "SELECTED_LABELS")) {
+                while (i + 1 < opts_argc && !isQueryToken(opts_argv[i + 1])) {
+                    i++;
+                }
+            } else if (RMUtil_StringEqualsCaseC(opts_argv[i], "BUCKETTIMESTAMP")) {
+                RTS_ReplyGeneralError(
+                    ctx, "TSDB: BUCKETTIMESTAMP parameter can only be used with AGGREGATION");
+                goto error_free_classes;
+            } else if (RMUtil_StringEqualsCaseC(opts_argv[i], "EMPTY")) {
+                RTS_ReplyGeneralError(ctx,
+                                      "TSDB: EMPTY parameter can only be used with AGGREGATION");
+                goto error_free_classes;
+            }
+        }
+    }
+
     if (parseFilterByValueArgument(ctx, opts_argv, opts_argc, &args.filterByValueArgs) ==
         TSDB_ERROR) {
         goto error_free_classes;
@@ -861,16 +894,7 @@ int parseLabelQuery(RedisModuleCtx *ctx,
     if (limit_location > 0) {
         size_t count = 0;
         for (int i = limit_location + 1; i < argc; i++) {
-            size_t len;
-            const char *c_str = RedisModule_StringPtrLen(argv[i], &len);
-            bool found = false;
-            for (int j = 0; j < QUERY_TOKEN_SIZE; ++j) {
-                if (strcasecmp(QUERY_TOKENS[j], c_str) == 0) {
-                    found = true;
-                    break;
-                }
-            }
-            if (found) {
+            if (isQueryToken(argv[i])) {
                 break;
             }
             if (count >= LIMIT_LABELS_SIZE) {
