@@ -64,7 +64,7 @@ int parseLabelsFromArgs(RedisModuleString **argv,
                         int argc,
                         size_t *label_count,
                         Label **labels,
-                        bool allow_null_values) {
+                        LabelSource source) {
     static const char forbiddenBytes[] = {'(', ')', ','};
     int pos = RMUtil_ArgIndex("LABELS", argv, argc);
     int first_label_pos = pos + 1;
@@ -94,9 +94,11 @@ int parseLabelsFromArgs(RedisModuleString **argv,
             if (value != NULL)
                 valueStr = RedisModule_StringPtrLen(value, &valueLen);
             bool legalKey = keyLen > 0;
-            bool legalValue = (allow_null_values && value == NULL) ||
-                              (valueLen > 0 && !containsAnyByte(valueStr, valueLen, forbiddenBytes,
-                                                                sizeof(forbiddenBytes)));
+            bool fromShard = source == LABELS_FROM_SHARD_REPLY;
+            // Shards can return label values accepted by an older version.
+            bool legalValue = (fromShard && value == NULL) ||
+                              (valueLen > 0 && (fromShard || !containsAnyByte(
+                                  valueStr, valueLen, forbiddenBytes, sizeof(forbiddenBytes))));
             if (!(legalKey && legalValue)) {
                 FreeLabels(labelsResult, i); // need to release prior key values too
                 return REDISMODULE_ERR;
@@ -227,7 +229,7 @@ int parseCreateArgs(RedisModuleCtx *ctx, RedisModuleString **argv, int argc, Cre
     cCtx->chunkSizeBytes = TSGlobalConfig.chunkSizeBytes;
     cCtx->labelsCount = 0;
     cCtx->labels = NULL;
-    if (parseLabelsFromArgs(argv, argc, &cCtx->labelsCount, &cCtx->labels, false) ==
+    if (parseLabelsFromArgs(argv, argc, &cCtx->labelsCount, &cCtx->labels, LABELS_FROM_WRITE) ==
         REDISMODULE_ERR) {
         RTS_ReplyGeneralError(ctx, "TSDB: Couldn't parse LABELS");
         goto err_exit;

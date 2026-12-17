@@ -117,11 +117,16 @@ typedef struct CreateCtx
     double ignoreMaxValDiff;
 } CreateCtx;
 
+typedef enum {
+    LABELS_FROM_WRITE,
+    LABELS_FROM_SHARD_REPLY,
+} LabelSource;
+
 int parseLabelsFromArgs(RedisModuleString **argv,
                         int argc,
                         size_t *label_count,
                         Label **labels,
-                        bool allow_null_values);
+                        LabelSource source);
 
 int ParseChunkSize(RedisModuleCtx *ctx,
                    RedisModuleString **argv,
