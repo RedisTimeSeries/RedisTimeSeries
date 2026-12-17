@@ -10,10 +10,11 @@ runs:
     - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
       if: >-
         github.repository == 'RedisTimeSeries/RedisTimeSeries' &&
-        (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
-        ((github.ref == 'refs/heads/master' && github.ref_protected) || startsWith(github.ref, 'refs/tags/v'))
+        ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+         ((github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+          ((github.ref == 'refs/heads/master' && github.ref_protected) || startsWith(github.ref, 'refs/tags/v'))))
       with:
-        name: rts-packages-${{ inputs.platform }}
+        name: ${{ github.event_name == 'pull_request' && format('pr-packages-{0}', github.run_attempt) || 'rts-packages' }}-${{ inputs.platform }}
         path: |
           bin/artifacts/redistimeseries.*.zip
           bin/artifacts/redistimeseries.*.tgz
