@@ -24,8 +24,6 @@ extern bool isReshardTrimming, isAsmTrimming, isAsmImporting;
 
 #define KV_PREFIX_LITERAL "__index_"
 #define K_PREFIX_LITERAL "__key_index_"
-#define KV_PREFIX KV_PREFIX_LITERAL "%s=%s"
-#define K_PREFIX K_PREFIX_LITERAL "%s"
 
 typedef enum
 {
@@ -77,54 +75,38 @@ void FreeLabels(void *value, size_t labelsCount) {
     free(labels);
 }
 
-static int parseValueList(char *token, size_t *count, RedisModuleString ***values) {
-    char *iter_ptr;
-
-    if (token == NULL) {
+static int parseValueList(const char *token, size_t token_len, size_t *count,
+                          RedisModuleString ***values) {
+    if (token_len == 0 || token[token_len - 1] != ')') {
         return TSDB_ERROR;
     }
 
-    const size_t token_len = strnlen(token, PTRDIFF_MAX);
-
-    if (token[token_len - 1] == ')') {
-        token[token_len - 1] = '\0'; // remove closing parentheses
-    } else {
-        return TSDB_ERROR;
+    if (token_len == 1) {
+        *count = 0;
+        *values = NULL;
+        return TSDB_OK;
     }
 
     size_t filterCount = 0;
-
-    for (size_t i = 0; token[i] != '\0' && i < token_len; ++i) {
+    for (size_t i = 0; i < token_len - 1; ++i) {
         if (token[i] == ',') {
             filterCount++;
         }
     }
-
-    if (token_len <= 1) {
-        // when the token is <=1 it means that we have an empty list
-        *count = 0;
-        *values = NULL;
-        return TSDB_OK;
-    } else if (filterCount == SIZE_MAX) {
-        // Returning before the overflow.
-        return TSDB_ERROR;
-    } else {
-        *count = filterCount + 1;
-    }
-
+    *count = filterCount + 1;
     if (check_mul_overflow(*count, sizeof(RedisModuleString *))) {
         return TSDB_ERROR;
     }
 
     *values = calloc(*count, sizeof(RedisModuleString *));
-
-    char *subToken = strtok_r(token, ",", &iter_ptr);
-    for (int i = 0; i < *count; i++) {
-        if (subToken == NULL) {
+    const char *end = token + token_len - 1;
+    for (size_t i = 0; i < *count; i++) {
+        const char *stop = i == filterCount ? end : memchr(token, ',', end - token);
+        if (stop == token) {
             return TSDB_ERROR;
         }
-        (*values)[i] = RedisModule_CreateStringPrintf(NULL, "%s", subToken);
-        subToken = strtok_r(NULL, ",", &iter_ptr);
+        (*values)[i] = RedisModule_CreateString(NULL, token, stop - token);
+        token = stop + 1;
     }
     return TSDB_OK;
 }
@@ -134,38 +116,34 @@ int parsePredicate(RedisModuleCtx *ctx,
                    size_t label_value_pair_size,
                    QueryPredicate *retQuery,
                    const char *separator) {
-    char *token;
-    char *iter_ptr;
-    char *labelstr = malloc((label_value_pair_size + 1) * sizeof(char));
-    labelstr[label_value_pair_size] = '\0';
-    strncpy(labelstr, label_value_pair, label_value_pair_size);
+    const char *end = label_value_pair + label_value_pair_size;
+    const char *eq = memchr(label_value_pair, '=', label_value_pair_size);
+    if (!eq) return TSDB_ERROR;
 
     // Extract key
-    token = strtok_r(labelstr, separator, &iter_ptr);
-    if (token == NULL) {
-        free(labelstr);
-        return TSDB_ERROR;
-    }
-    retQuery->key = RedisModule_CreateString(NULL, token, strlen(token));
+    size_t keyLen = eq - label_value_pair;
+    if (separator[0] == '!' && keyLen > 0) keyLen--;
+    if (keyLen == 0) return TSDB_ERROR;
+    retQuery->key = RedisModule_CreateString(NULL, label_value_pair, keyLen);
 
     // Extract value
-    token = strtok_r(NULL, separator, &iter_ptr);
+    const char *token = eq + 1;
     if (strstr(separator, "=(") != NULL) {
-        if (parseValueList(token, &retQuery->valueListCount, &retQuery->valuesList) == TSDB_ERROR) {
+        token++; // skip the opening parenthesis
+        if (parseValueList(token, end - token, &retQuery->valueListCount, &retQuery->valuesList) ==
+            TSDB_ERROR) {
             RedisModule_FreeString(NULL, retQuery->key);
             retQuery->key = NULL;
-            free(labelstr);
             return TSDB_ERROR;
         }
-    } else if (token != NULL) {
+    } else if (token != end) {
         retQuery->valueListCount = 1;
         retQuery->valuesList = malloc(sizeof(RedisModuleString *));
-        retQuery->valuesList[0] = RedisModule_CreateString(NULL, token, strlen(token));
+        retQuery->valuesList[0] = RedisModule_CreateString(NULL, token, end - token);
     } else {
         retQuery->valuesList = NULL;
         retQuery->valueListCount = 0;
     }
-    free(labelstr);
     return TSDB_OK;
 }
 
@@ -216,15 +194,26 @@ void labelIndexUnderKey(INDEXER_OPERATION_T op,
     }
 }
 
+static void appendString(RedisModuleCtx *ctx, RedisModuleString *dst, RedisModuleString *src) {
+    size_t len;
+    const char *bytes = RedisModule_StringPtrLen(src, &len);
+    RedisModule_StringAppendBuffer(ctx, dst, bytes, len);
+}
+
+static RedisModuleString *indexKey(RedisModuleCtx *ctx, RedisModuleString *name, bool withValue,
+                                   RedisModuleString *value) {
+    const char *prefix = withValue ? KV_PREFIX_LITERAL : K_PREFIX_LITERAL;
+    RedisModuleString *key = RedisModule_CreateString(ctx, prefix, strlen(prefix));
+    if (name) appendString(ctx, key, name);
+    if (withValue) RedisModule_StringAppendBuffer(ctx, key, "=", 1);
+    if (value) appendString(ctx, key, value);
+    return key;
+}
+
 void IndexMetric(RedisModuleString *ts_key, Label *labels, size_t labels_count) {
-    const char *key_string, *value_string;
     for (int i = 0; i < labels_count; i++) {
-        size_t _s;
-        key_string = RedisModule_StringPtrLen(labels[i].key, &_s);
-        value_string = RedisModule_StringPtrLen(labels[i].value, &_s);
-        RedisModuleString *indexed_key_value =
-            RedisModule_CreateStringPrintf(NULL, KV_PREFIX, key_string, value_string);
-        RedisModuleString *indexed_key = RedisModule_CreateStringPrintf(NULL, K_PREFIX, key_string);
+        RedisModuleString *indexed_key_value = indexKey(NULL, labels[i].key, true, labels[i].value);
+        RedisModuleString *indexed_key = indexKey(NULL, labels[i].key, false, NULL);
 
         labelIndexUnderKey(Indexer_Add, indexed_key_value, ts_key, labelsIndex, tsLabelIndex);
         labelIndexUnderKey(Indexer_Add, indexed_key, ts_key, labelsIndex, tsLabelIndex);
@@ -359,15 +348,10 @@ void GetPredicateKeysDicts(RedisModuleCtx *ctx,
      * Return the dictionary of all the keys that match the predicate.
      */
     RedisModuleString *index_key;
-    size_t _s;
-    const char *key = RedisModule_StringPtrLen(predicate->key, &_s);
-    const char *value;
-
     if (predicate->type == NCONTAINS || predicate->type == CONTAINS) {
         *dicts = (RedisModuleDict **)malloc(sizeof(RedisModuleDict *));
         *dicts_size = 1;
-        index_key = RedisModule_CreateStringPrintf(
-            ctx, K_PREFIX, RedisModule_StringPtrLen(predicate->key, &_s));
+        index_key = indexKey(ctx, predicate->key, false, NULL);
         (*dicts)[0] = RedisModule_DictGet(labelsIndex, index_key, NULL);
         RedisModule_FreeString(ctx, index_key);
 
@@ -386,8 +370,7 @@ void GetPredicateKeysDicts(RedisModuleCtx *ctx,
     *dicts_size = predicate->valueListCount;
 
     for (size_t i = 0; i < predicate->valueListCount; ++i) {
-        value = RedisModule_StringPtrLen(predicate->valuesList[i], &_s);
-        index_key = RedisModule_CreateStringPrintf(ctx, KV_PREFIX, key, value);
+        index_key = indexKey(ctx, predicate->key, true, predicate->valuesList[i]);
         (*dicts)[i] = RedisModule_DictGet(labelsIndex, index_key, NULL);
         RedisModule_FreeString(ctx, index_key);
     }
@@ -581,10 +564,8 @@ RedisModuleDict *GetAllIndexedSeriesKeys(RedisModuleCtx *ctx) {
 
 RedisModuleString *QueryLabelsBuildPrefix(QueryLabelsSubtype subtype,
                                           RedisModuleString *labelFilter) {
-    return subtype == QueryLabelsSubtype_Labels
-               ? RedisModule_CreateStringPrintf(NULL, K_PREFIX, "")
-               : RedisModule_CreateStringPrintf(
-                     NULL, KV_PREFIX, RedisModule_StringPtrLen(labelFilter, NULL), "");
+    return subtype == QueryLabelsSubtype_Labels ? indexKey(NULL, NULL, false, NULL)
+                                                : indexKey(NULL, labelFilter, true, NULL);
 }
 
 // Label keys can no longer contain '=' (parseLabelsFromArgs rejects it at creation), but

@@ -49,11 +49,23 @@ static int parseTimestamp(RedisModuleString *string, timestamp_t *out) {
     return REDISMODULE_OK;
 }
 
+static bool containsAnyByte(const char *buf, size_t len, const char *bytes, size_t byteCount) {
+    for (size_t i = 0; i < len; i++) {
+        for (size_t j = 0; j < byteCount; j++) {
+            if (buf[i] == bytes[j]) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 int parseLabelsFromArgs(RedisModuleString **argv,
                         int argc,
                         size_t *label_count,
                         Label **labels,
                         bool allow_null_values) {
+    static const char forbiddenBytes[] = {'(', ')', ','};
     int pos = RMUtil_ArgIndex("LABELS", argv, argc);
     int first_label_pos = pos + 1;
     Label *labelsResult = NULL;
@@ -83,7 +95,8 @@ int parseLabelsFromArgs(RedisModuleString **argv,
                 valueStr = RedisModule_StringPtrLen(value, &valueLen);
             bool legalKey = keyLen > 0;
             bool legalValue = (allow_null_values && value == NULL) ||
-                              (valueLen > 0 && strpbrk(valueStr, "(),") == NULL);
+                              (valueLen > 0 && !containsAnyByte(valueStr, valueLen, forbiddenBytes,
+                                                                sizeof(forbiddenBytes)));
             if (!(legalKey && legalValue)) {
                 FreeLabels(labelsResult, i); // need to release prior key values too
                 return REDISMODULE_ERR;
@@ -807,9 +820,12 @@ QueryPredicateList *parseLabelListFromArgs(RedisModuleCtx *ctx,
         size_t label_value_pair_size;
         QueryPredicate *query = &queries->list[current_index];
         const char *label_value_pair = RedisModule_StringPtrLen(argv[i], &label_value_pair_size);
+        const char *eq = memchr(label_value_pair, '=', label_value_pair_size);
+        bool negated = eq && eq > label_value_pair && eq[-1] == '!';
+        bool list = eq && eq + 1 < label_value_pair + label_value_pair_size && eq[1] == '(';
         // l!=(v1,v2,...) key with label l that doesn't equal any of the values in the list
         // Note: order is important! Must be before "!=".
-        if (strstr(label_value_pair, "!=(") != NULL) {
+        if (negated && list) {
             query->type = LIST_NOTMATCH;
             if (parsePredicate(ctx, label_value_pair, label_value_pair_size, query, "!=(") ==
                 TSDB_ERROR) {
@@ -817,7 +833,7 @@ QueryPredicateList *parseLabelListFromArgs(RedisModuleCtx *ctx,
                 break;
             }
             // l!= key has label l
-        } else if (strstr(label_value_pair, "!=") != NULL) {
+        } else if (negated) {
             query->type = NEQ;
             if (parsePredicate(ctx, label_value_pair, label_value_pair_size, query, "!=") ==
                 TSDB_ERROR) {
@@ -829,7 +845,7 @@ QueryPredicateList *parseLabelListFromArgs(RedisModuleCtx *ctx,
             }
             // l=(v1,v2,...) key with label l that equals one of the values in the list
             // Note: order is important! Must be before "=".
-        } else if (strstr(label_value_pair, "=(") != NULL) {
+        } else if (list) {
             query->type = LIST_MATCH;
             if (parsePredicate(ctx, label_value_pair, label_value_pair_size, query, "=(") ==
                 TSDB_ERROR) {
@@ -839,7 +855,7 @@ QueryPredicateList *parseLabelListFromArgs(RedisModuleCtx *ctx,
             // When we reach this check, it's due to:
             // option 1) l=v label equals value
             // option 2) l= key does not have the label l
-        } else if (strstr(label_value_pair, "=") != NULL) {
+        } else if (eq != NULL) {
             query->type = EQ;
             // option 1) l=v label equals value
             if (parsePredicate(ctx, label_value_pair, label_value_pair_size, query, "=") ==
