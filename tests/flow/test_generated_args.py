@@ -94,8 +94,7 @@ def _flags(cmd):
             bare = arg['type'] == 'oneof' and arg.get('optional', False) and 'token' not in arg
             visit(arg.get('arguments', []), bare)
     visit(COMMANDS[cmd].get('arguments', []), False)
-    # commands.json types BUCKETTIMESTAMP as a pure token, but it takes a value.
-    return out - {'BUCKETTIMESTAMP'}
+    return out
 
 
 KEYWORDS = sorted(set().union(*map(_keywords, COMMANDS)))
