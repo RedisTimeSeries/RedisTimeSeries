@@ -102,6 +102,7 @@ jobs:
           use-venv: '0'
           beta-version: ${{ inputs.beta-version }}
       - name: Upload artifacts to S3
+        if: ${{ !startsWith(github.event_name, 'pull_request') }}
         uses: ./.github/actions/upload-artifacts-to-s3-without-make
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
