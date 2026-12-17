@@ -117,6 +117,8 @@ typedef struct CreateCtx
     double ignoreMaxValDiff;
 } CreateCtx;
 
+int countArgsBeforeLabels(RedisModuleString **argv, int argc);
+
 int parseLabelsFromArgs(RedisModuleString **argv,
                         int argc,
                         size_t *label_count,
