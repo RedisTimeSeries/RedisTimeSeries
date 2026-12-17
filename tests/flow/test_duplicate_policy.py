@@ -19,6 +19,22 @@ class testDuplicationPolicyTests():
             with pytest.raises(redis.ResponseError) as excinfo:
                 assert r.execute_command('TS.ADD', "test", 1, 1.5, "DUPLICATE_POLICY", "---------------")
 
+    def test_on_duplicate_on_create(self):
+        with self.env.getClusterConnectionIfNeeded() as r:
+            key = 'ON_DUPLICATE'
+            for args, error in [((), "Couldn't parse"), (('unknown',), "Unknown")]:
+                with pytest.raises(redis.ResponseError, match=error + " DUPLICATE_POLICY"):
+                    r.execute_command('TS.ADD', key, 1, 1, 'ON_DUPLICATE', *args)
+                assert r.exists(key) == 0
+
+            assert r.execute_command('TS.ADD', key, 1, 1, 'ON_DUPLICATE', 'LAST',
+                                     'LABELS', 'name', 'ON_DUPLICATE') == 1
+            with pytest.raises(redis.ResponseError, match="BLOCK"):
+                r.execute_command('TS.ADD', key, 1, 2)
+
+            assert r.execute_command('TS.ADD', 'labeled', 1, 1, 'LABELS', 'name',
+                                     'ON_DUPLICATE') == 1
+
     def test_precendence_key(self):
         with self.env.getClusterConnectionIfNeeded() as r:
             key = 'tester'

@@ -247,10 +247,6 @@ KNOWN_FAILURES = [
     *((rf"{prefix} {re.escape(cmd)} {_alt(kws)} {tail} accepted", 'MOD-22013: unknown or misspelled tokens are ignored')
       for prefix, tail in (('variant:', "-> '[^']*'"), ('drop:', r'after \S+'))
       for cmd, kws in _OPTIONS.items() if cmd != 'TS.INFO' or prefix == 'variant:'),  # DEBUG is a flag: no drop
-    (r"variant: TS\.ADD (BLOCK|FIRST|LAST|MIN|MAX|SUM) -> '[^']*' accepted wrote",
-     'MOD-22012: TS.ADD ignores an invalid ON_DUPLICATE policy when it creates the series'),
-    (r'drop: TS\.ADD (BLOCK|FIRST|LAST|MIN|MAX|SUM) after ON_DUPLICATE accepted wrote$',
-     'MOD-22012: TS.ADD ignores ON_DUPLICATE without a policy when it creates the series'),
     # No ticket of their own yet; the shared argument parser (MOD-21794 item 2) fixes them.
     (rf"variant: {_alt(_RANGES)} 20 -> '20\\x00x' accepted", 'MOD-21794: a bad FILTER_BY_TS value ends the list and is ignored'),
     (r"variant: TS\.[MN]?(REV)?RANGE ([-+] after BUCKETTIMESTAMP|start|end|mid|~) -> '([-+]|start|end|mid|~)\\x00x'"
