@@ -97,15 +97,13 @@ jobs:
         with:
           os-name: mariner2
       - name: Pack module
+        id: pack
         uses: ./.github/actions/pack-module
         with:
           use-venv: '0'
           beta-version: ${{ inputs.beta-version }}
-      - name: Upload artifacts to S3
-        if: ${{ !startsWith(github.event_name, 'pull_request') }}
-        uses: ./.github/actions/upload-artifacts-to-s3-without-make
+      - name: Store packages
+        if: steps.pack.outcome == 'success'
+        uses: ./.github/actions/store-packages
         with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          github-ref: ${{ github.ref }}
-          beta-version: ${{ inputs.beta-version }}
+          platform: mariner2

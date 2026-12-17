@@ -1,7 +1,6 @@
 name: Event CI
 
 permissions:
-  id-token: write
   contents: read
   packages: read
 
@@ -83,7 +82,7 @@ jobs:
   # LibMR), topology-sharded so the five variants run in parallel (~15-20m).
   # The full 18-OS matrix runs in event-nightly.
   build-linux-x64-full:
-    uses: ./.github/workflows/flow-linux.yml
+    uses: ./.github/workflows/build-linux.yml
     needs: [prepare-values]
     with:
       arch: x64
@@ -94,7 +93,7 @@ jobs:
       shard_topologies: true
     secrets: inherit
   build-linux-arm64-full:
-    uses: ./.github/workflows/flow-linux.yml
+    uses: ./.github/workflows/build-linux.yml
     needs: [prepare-values]
     with:
       arch: arm64
@@ -107,7 +106,7 @@ jobs:
   # Remaining OSes are a small, toolchain-diverse compile-only smoke set
   # (musl / old-glibc / Microsoft / RHEL). Full tests for these run nightly.
   build-linux-x64-smoke:
-    uses: ./.github/workflows/flow-linux.yml
+    uses: ./.github/workflows/build-linux.yml
     needs: [prepare-values]
     with:
       arch: x64
@@ -117,7 +116,7 @@ jobs:
       build_only: true
     secrets: inherit
   build-linux-arm64-smoke:
-    uses: ./.github/workflows/flow-linux.yml
+    uses: ./.github/workflows/build-linux.yml
     needs: [prepare-values]
     with:
       arch: arm64
@@ -127,7 +126,7 @@ jobs:
       build_only: true
     secrets: inherit
   macos:
-    uses: ./.github/workflows/flow-macos.yml
+    uses: ./.github/workflows/build-macos.yml
     needs: [prepare-values]
     with:
       # macOS tests are serial (PARALLEL=0) and cannot be sharded. On PRs run a
@@ -141,7 +140,7 @@ jobs:
   # Valgrind runs nightly-only (see event-nightly.yml). ASAN below covers most
   # memory bugs on PRs; full valgrind across all topologies runs in the nightly.
   linux-sanitizer:
-    uses: ./.github/workflows/flow-linux.yml
+    uses: ./.github/workflows/build-linux.yml
     needs: [prepare-values]
     with:
       arch: x64
