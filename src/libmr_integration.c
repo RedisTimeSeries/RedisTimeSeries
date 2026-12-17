@@ -1251,7 +1251,8 @@ static ARR(Series *) ParseSeriesAllAggs(const redisReply *reply, size_t minNumAg
             argv[1 + 2 * i] = lname;
             argv[2 + 2 * i] = lvalue;
         }
-        int r = parseLabelsFromArgs(argv, argc, &cCtx.labelsCount, &cCtx.labels, true);
+        int r = parseLabelsFromArgs(
+            argv, argc, &cCtx.labelsCount, &cCtx.labels, LABELS_FROM_SHARD_REPLY);
         RedisModule_Assert(r == REDISMODULE_OK);
         for (size_t i = 1; i < argc; i++)
             if (argv[i] != NULL)

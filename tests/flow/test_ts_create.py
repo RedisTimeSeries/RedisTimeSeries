@@ -8,6 +8,13 @@ from test_helper_classes import SAMPLE_SIZE, _get_ts_info, TSInfo
 from includes import *
 
 
+def test_create_rejects_comma_after_nul_in_label_value():
+    with Env().getClusterConnectionIfNeeded() as r:
+        with pytest.raises(redis.ResponseError, match="Couldn't parse LABELS"):
+            r.execute_command('TS.CREATE', 'invalid', 'LABELS', 'n', b'v\x00,')
+        assert not r.exists('invalid')
+
+
 def test_create_params():
     with Env().getClusterConnectionIfNeeded() as r:
         # test string instead of value
