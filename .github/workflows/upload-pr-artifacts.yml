@@ -1,0 +1,52 @@
+name: Upload private PR artifacts
+
+on:
+  workflow_run:
+    workflows: [Event CI]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  upload:
+    if: >-
+      github.repository == 'RedisTimeSeries/RedisTimeSeries' && github.ref == 'refs/heads/master' && github.ref_protected &&
+      github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.path == '.github/workflows/event-ci.yml' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      vars.AWS_PR_UPLOAD_ROLE_ARN != '' && vars.AWS_PR_ARTIFACTS_BUCKET != '' && vars.AWS_REGION != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+      id-token: write
+    steps:
+      - name: Check out only the trusted uploader
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts/upload_pr_artifacts.py
+          sparse-checkout-cone-mode: false
+      - name: Verify source run and stage packages
+        id: packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I .github/scripts/upload_pr_artifacts.py
+      - name: Assume private PR upload role
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e
+        with:
+          role-to-assume: ${{ vars.AWS_PR_UPLOAD_ROLE_ARN }}
+          role-session-name: rts-pr-${{ github.event.workflow_run.id }}-${{ github.event.workflow_run.run_attempt }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Copy packages to private S3
+        env:
+          BUCKET: ${{ vars.AWS_PR_ARTIFACTS_BUCKET }}
+          PREFIX: ${{ steps.packages.outputs.prefix }}
+        shell: bash
+        run: |
+          [[ "$BUCKET" =~ ^[a-z0-9][a-z0-9.-]+[a-z0-9]$ && "$BUCKET" != redismodules ]]
+          [[ "$PREFIX" =~ ^pr/redistimeseries/[0-9]+/[0-9]+/[0-9]+$ ]]
+          aws s3 cp "$RUNNER_TEMP/pr-packages/" "s3://$BUCKET/$PREFIX/" --recursive --no-follow-symlinks --no-progress
