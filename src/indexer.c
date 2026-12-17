@@ -645,7 +645,9 @@ void QueryPredicate_Free(QueryPredicate *predicate_list, size_t count) {
                 }
             }
         }
-        free(predicate->key);
+        if (predicate->key != NULL) {
+            RedisModule_FreeString(NULL, predicate->key);
+        }
         free(predicate->valuesList);
     }
 }
