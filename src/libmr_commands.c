@@ -601,6 +601,7 @@ int TSDB_mget_MR(RedisModuleCtx *ctx, RedisModuleString **argv, int argc) {
             break;
         }
         default: {
+            QueryPredicates_ObjectFree(queryArg);
             RedisModule_ReplyWithError(ctx, "Unknown LibMR protocol");
             return REDISMODULE_OK;
         }
@@ -687,6 +688,8 @@ int TSDB_mrange_MR(RedisModuleCtx *ctx, RedisModuleString **argv, int argc, bool
             break;
         }
         default: {
+            QueryPredicates_ObjectFree(queryArg);
+            MRangeArgs_Free(&args);
             RedisModule_ReplyWithError(ctx, "Unknown LibMR protocol");
             return REDISMODULE_OK;
         }
@@ -743,6 +746,7 @@ int TSDB_queryindex_MR(RedisModuleCtx *ctx, QueryPredicateList *queries) {
             break;
         }
         default: {
+            QueryPredicates_ObjectFree(queryArg);
             RedisModule_ReplyWithError(ctx, "Unknown LibMR protocol");
             return REDISMODULE_OK;
         }
@@ -858,6 +862,7 @@ int TSDB_querylabels_MR(RedisModuleCtx *ctx,
             break;
         }
         default: {
+            QueryLabelsArg_ObjectFree(queryArg);
             RedisModule_ReplyWithError(ctx, "Unknown LibMR protocol");
             return REDISMODULE_OK;
         }
