@@ -94,8 +94,7 @@ def _flags(cmd):
             bare = arg['type'] == 'oneof' and arg.get('optional', False) and 'token' not in arg
             visit(arg.get('arguments', []), bare)
     visit(COMMANDS[cmd].get('arguments', []), False)
-    # commands.json types BUCKETTIMESTAMP as a pure token, but it takes a value.
-    return out - {'BUCKETTIMESTAMP'}
+    return out
 
 
 KEYWORDS = sorted(set().union(*map(_keywords, COMMANDS)))
@@ -142,12 +141,13 @@ EXAMPLES = [
     *((SETUP, c) for c in _with_options('TS.DECRBY', N, 1.5, 'TIMESTAMP', 30)),
     *((SETUP, ['TS.CREATERULE', S, D, 'AGGREGATION', a.upper(), 10, 0]) for a in AGGREGATORS),
     (SETUP + [['TS.CREATERULE', S, D, 'AGGREGATION', 'avg', 10]], ['TS.DELETERULE', S, D]),
-    (SETUP, ['TS.RANGE', S, '-', '+', *RANGE_OPTS]),
-    *((SETUP, ['TS.REVRANGE', S, '-', '+', *RANGE_OPTS[:-2], bt, 'EMPTY']) for bt in BUCKET_TIMESTAMPS),
-    (SETUP, ['TS.NRANGE', 2, S, D, '-', '+', *NRANGE_OPTS]),
-    *((SETUP, ['TS.NREVRANGE', 2, S, D, '-', '+', *NRANGE_OPTS[:-2], bt, 'EMPTY']) for bt in BUCKET_TIMESTAMPS),
-    *((SETUP, [c, '-', '+', *RANGE_OPTS[:7], 'WITHLABELS', *RANGE_OPTS[7:], 'FILTER', 'g=1', 'GROUPBY', 'g',
-               'REDUCE', 'max']) for c in ('TS.MRANGE', 'TS.MREVRANGE')),
+    *((SETUP, [c, S, '-', '+', *RANGE_OPTS[:-2], bt, 'EMPTY'])
+      for c in ('TS.RANGE', 'TS.REVRANGE') for bt in BUCKET_TIMESTAMPS),
+    *((SETUP, [c, 2, S, D, '-', '+', *NRANGE_OPTS[:-2], bt, 'EMPTY'])
+      for c in ('TS.NRANGE', 'TS.NREVRANGE') for bt in BUCKET_TIMESTAMPS),
+    *((SETUP, [c, '-', '+', *RANGE_OPTS[:7], 'WITHLABELS', *RANGE_OPTS[7:-2], bt, 'EMPTY',
+               'FILTER', 'g=1', 'GROUPBY', 'g', 'REDUCE', 'max'])
+      for c in ('TS.MRANGE', 'TS.MREVRANGE') for bt in BUCKET_TIMESTAMPS),
     *((SETUP, [c, '-', '+', 'SELECTED_LABELS', 'g', 'EXCLUDEEMPTY', 'FILTER', 'g=1'])
       for c in ('TS.MRANGE', 'TS.MREVRANGE')),
     (SETUP, ['TS.GET', S, 'LATEST']),
