@@ -65,3 +65,20 @@ def test_alter_key():
             [overrided_ts, str(overrided_ts).encode("ascii")]]
         r.execute_command('TS.ADD', key, date_ranges[0][0] + 10, 10)
         assert r.execute_command('TS.RANGE', key, overrided_ts, overrided_ts) == [[overrided_ts, b'10']]
+
+
+def test_alter_labels_preserves_explicit_options():
+    with Env().getClusterConnectionIfNeeded() as r:
+        r.execute_command('TS.CREATE', 'key', 'RETENTION', 60000, 'CHUNK_SIZE', 256,
+                          'DUPLICATE_POLICY', 'max', 'IGNORE', 10, 2)
+        before = r.execute_command('TS.INFO', 'key')
+        r.execute_command('TS.ALTER', 'key', 'LABELS', 'retention', 7, 'chunk_size', 128,
+                          'duplicate_policy', 'last', 'ignore', 'ENCODING')
+        after = r.execute_command('TS.INFO', 'key')
+        previous = dict(zip(before[::2], before[1::2]))
+        updated = dict(zip(after[::2], after[1::2]))
+        for field in (b'retentionTime', b'chunkSize', b'duplicatePolicy', b'ignoreMaxTimeDiff',
+                      b'ignoreMaxValDiff'):
+            assert updated[field] == previous[field]
+        assert dict(updated[b'labels']) == {b'retention': b'7', b'chunk_size': b'128',
+                                             b'duplicate_policy': b'last', b'ignore': b'ENCODING'}

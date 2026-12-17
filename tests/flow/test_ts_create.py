@@ -20,21 +20,20 @@ def test_create_params():
         with pytest.raises(redis.ResponseError) as excinfo:
             assert r.execute_command('TS.CREATE', 'invalid', 'ENCODING', 'bad-encoding-type')
         with pytest.raises(redis.ResponseError) as excinfo:
-            assert r.execute_command('TS.CREATE', 'invalid', 'LABELS', 'key', 'val', 'RETENTION', 'abc')
+            assert r.execute_command('TS.CREATE', 'invalid', 'RETENTION', 'abc', 'LABELS', 'key', 'val')
         with pytest.raises(redis.ResponseError) as excinfo:
-            assert r.execute_command('TS.CREATE', 'invalid', 'LABELS', 'key', 'val', 'RETENTION', '-2')
+            assert r.execute_command('TS.CREATE', 'invalid', 'RETENTION', '-2', 'LABELS', 'key', 'val')
         with pytest.raises(redis.ResponseError) as excinfo:
-            assert r.execute_command('TS.CREATE', 'invalid', 'LABELS', 'key', 'val', 'CHUNK_SIZE', 'abc')
+            assert r.execute_command('TS.CREATE', 'invalid', 'CHUNK_SIZE', 'abc', 'LABELS', 'key', 'val')
         with pytest.raises(redis.ResponseError) as excinfo:
-            assert r.execute_command('TS.CREATE', 'invalid', 'LABELS', 'key', 'val', 'CHUNK_SIZE', '-2')
+            assert r.execute_command('TS.CREATE', 'invalid', 'CHUNK_SIZE', '-2', 'LABELS', 'key', 'val')
         with pytest.raises(redis.ResponseError) as excinfo:
-            assert r.execute_command('TS.CREATE', 'invalid', 'LABELS', 'key', 'val', 'CHUNK_SIZE', '4000000000')
+            assert r.execute_command('TS.CREATE', 'invalid', 'CHUNK_SIZE', '4000000000', 'LABELS', 'key', 'val')
         with pytest.raises(redis.ResponseError) as excinfo:
-            assert r.execute_command('TS.CREATE', 'invalid', 'LABELS', 'key', 'val', 'ENCODING', 'bad-encoding-type')
+            assert r.execute_command('TS.CREATE', 'invalid', 'ENCODING', 'bad-encoding-type', 'LABELS', 'key', 'val')
         with pytest.raises(redis.ResponseError) as excinfo:
-            assert r.execute_command('TS.CREATE', 'invalid', 'LABELS', 'key', 'val', 'DUPLICATE_POLICY', 'bla')
-        with pytest.raises(redis.ResponseError) as excinfo:
-            assert r.execute_command('TS.CREATE', 'invalid', 'LABELS', 'key', 'val', 'label', 'DUPLICATE_POLICY', 'bla')
+            assert r.execute_command('TS.CREATE', 'invalid', 'DUPLICATE_POLICY', 'bla', 'LABELS', 'key', 'val')
+        assert r.execute_command('TS.CREATE', 'label-value', 'LABELS', 'key', 'val', 'label', 'DUPLICATE_POLICY', 'bla')
 
         # test for mem leak
         assert r.execute_command('TS.CREATE', 't1', 'LABELS', 'key', 'val')
@@ -206,3 +205,25 @@ def test_ts_create_encoding():
             # backwards compatible check
             r.execute_command('ts.create', 't1_bc', ENCODING)
             e.assertEqual(TSInfo(r.execute_command('TS.INFO', 't1_bc')).chunk_type, ENCODING.encode())
+
+
+def test_series_options_stop_at_labels():
+    with Env().getClusterConnectionIfNeeded() as r:
+        labels = [b'retention', b'5', b'chunk_size', b'128', b'duplicate_policy', b'last',
+                  b'kind', b'ENCODING', b'ignore', b'TIMESTAMP', b'format', b'UNCOMPRESSED']
+        expected_labels = dict(zip(labels[::2], labels[1::2]))
+        r.execute_command('TS.CREATE', 'baseline')
+        baseline = r.execute_command('TS.INFO', 'baseline')
+        defaults = dict(zip(baseline[::2], baseline[1::2]))
+        for command, key, operands in [('TS.CREATE', 'LABELS', []), ('TS.ADD', 'add', [1000, 1]),
+                                       ('TS.INCRBY', 'incr', [1]), ('TS.DECRBY', 'decr', [1])]:
+            r.execute_command(command, key, *operands, 'LaBeLs', *labels)
+            reply = r.execute_command('TS.INFO', key)
+            info = dict(zip(reply[::2], reply[1::2]))
+            assert dict(info[b'labels']) == expected_labels
+            for field in (b'retentionTime', b'chunkSize', b'duplicatePolicy', b'chunkType',
+                          b'ignoreMaxTimeDiff', b'ignoreMaxValDiff'):
+                assert info[field] == defaults[field], (command, field)
+
+        r.execute_command('TS.ADD', 'add', 2000, 2)
+        assert r.execute_command('TS.RANGE', 'add', '-', '+') == [[1000, b'1'], [2000, b'2']]

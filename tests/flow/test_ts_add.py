@@ -94,19 +94,19 @@ def test_different_chunk_size():
     Env().skipOnCluster()
     with Env().getConnection() as r:
         with pytest.raises(redis.ResponseError) as excinfo:
-            r.execute_command('TS.add', 'tester', "1636545188", "123", 'LABELS', 'id', 'abc1231232', 'CHUNK_SIZE', '0')
+            r.execute_command('TS.add', 'tester', "1636545188", "123", 'CHUNK_SIZE', '0', 'LABELS', 'id', 'abc1231232')
         with pytest.raises(redis.ResponseError) as excinfo:
-            r.execute_command('TS.add', 'tester', "1636545188", "123", 'LABELS', 'id', 'abc1231232', 'CHUNK_SIZE', '-1000')
+            r.execute_command('TS.add', 'tester', "1636545188", "123", 'CHUNK_SIZE', '-1000', 'LABELS', 'id', 'abc1231232')
         with pytest.raises(redis.ResponseError) as excinfo:
-            r.execute_command('TS.add', 'tester', "1636545188", "123", 'LABELS', 'id', 'abc1231232', 'CHUNK_SIZE', '100')
+            r.execute_command('TS.add', 'tester', "1636545188", "123", 'CHUNK_SIZE', '100', 'LABELS', 'id', 'abc1231232')
         with pytest.raises(redis.ResponseError) as excinfo:
-            r.execute_command('TS.add', 'tester', "1636545188", "123", 'LABELS', 'id', 'abc1231232', 'CHUNK_SIZE', '127')
+            r.execute_command('TS.add', 'tester', "1636545188", "123", 'CHUNK_SIZE', '127', 'LABELS', 'id', 'abc1231232')
         with pytest.raises(redis.ResponseError) as excinfo:
-            r.execute_command('TS.add', 'tester', "1636545188", "123", 'LABELS', 'id', 'abc1231232', 'CHUNK_SIZE', '40000000')
+            r.execute_command('TS.add', 'tester', "1636545188", "123", 'CHUNK_SIZE', '40000000', 'LABELS', 'id', 'abc1231232')
 
-        r.execute_command('TS.add', 'tester3', "1636545188", "123", 'LABELS', 'id', 'abc1231232', 'CHUNK_SIZE', '128')
+        r.execute_command('TS.add', 'tester3', "1636545188", "123", 'CHUNK_SIZE', '128', 'LABELS', 'id', 'abc1231232')
 
-        r.execute_command('TS.add', 'tester2', "1636545188", "123", 'LABELS', 'id', 'abc1231232', 'CHUNK_SIZE', '40000')
+        r.execute_command('TS.add', 'tester2', "1636545188", "123", 'CHUNK_SIZE', '40000', 'LABELS', 'id', 'abc1231232')
 
 
 def test_valid_labels():
@@ -349,3 +349,12 @@ def test_ts_add_nan():
             r.execute_command('ts.add', 'nan_key', 1, '6')
             with pytest.raises(redis.ResponseError):
                 r.execute_command('ts.add', 'nan_key', 1, 'nan')
+
+def test_on_duplicate_stops_at_labels():
+    with Env().getClusterConnectionIfNeeded() as r:
+        r.execute_command('TS.CREATE', 'key', 'DUPLICATE_POLICY', 'first')
+        r.execute_command('TS.ADD', 'key', 100, 1)
+        r.execute_command('TS.ADD', 'key', 100, 2, 'LABELS', 'on_duplicate', 'last')
+        assert r.execute_command('TS.GET', 'key') == [100, b'1']
+        r.execute_command('TS.ADD', 'key', 100, 3, 'ON_DUPLICATE', 'last', 'LABELS', 'k', 'v')
+        assert r.execute_command('TS.GET', 'key') == [100, b'3']

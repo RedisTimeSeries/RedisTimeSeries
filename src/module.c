@@ -1056,6 +1056,12 @@ static int internalAdd(RedisModuleCtx *ctx,
     return REDISMODULE_OK;
 }
 
+// LABELS consumes the remaining arguments; a key named LABELS is not a delimiter.
+static int seriesOptionsEnd(RedisModuleString **argv, int argc, int firstOption) {
+    int index = RMUtil_ArgIndex("LABELS", argv + firstOption, argc - firstOption);
+    return index < 0 ? argc : firstOption + index;
+}
+
 static inline int add(RedisModuleCtx *ctx,
                       RedisModuleString *keyName,
                       const RedisModuleString *timestampStr,
@@ -1084,10 +1090,11 @@ static inline int add(RedisModuleCtx *ctx,
     Series *series = NULL;
     DuplicatePolicy dp = DP_NONE;
 
+    const int optionsEnd = argv ? seriesOptionsEnd(argv, argc, 4) : 0;
     if (argv != NULL && RedisModule_KeyType(key) == REDISMODULE_KEYTYPE_EMPTY) {
         // the key doesn't exist, lets check we have enough information to create one
         CreateCtx cCtx = { 0 };
-        if (parseCreateArgs(ctx, argv, argc, &cCtx) != REDISMODULE_OK) {
+        if (parseCreateArgs(ctx, argv, argc, optionsEnd, &cCtx) != REDISMODULE_OK) {
             return REDISMODULE_ERR;
         }
 
@@ -1100,7 +1107,7 @@ static inline int add(RedisModuleCtx *ctx,
         series = RedisModule_ModuleTypeGetValue(key);
         //  override key and database configuration for DUPLICATE_POLICY
         if (argv != NULL &&
-            ParseDuplicatePolicy(ctx, argv, argc, TS_ADD_DUPLICATE_POLICY_ARG, &dp, NULL) !=
+            ParseDuplicatePolicy(ctx, argv, optionsEnd, TS_ADD_DUPLICATE_POLICY_ARG, &dp, NULL) !=
                 TSDB_OK) {
             return REDISMODULE_ERR;
         }
@@ -1225,7 +1232,8 @@ int TSDB_create(RedisModuleCtx *ctx, RedisModuleString **argv, int argc) {
     Series *series;
     RedisModuleString *keyName = argv[1];
     CreateCtx cCtx = { 0 };
-    if (parseCreateArgs(ctx, argv, argc, &cCtx) != REDISMODULE_OK) {
+    const int optionsEnd = seriesOptionsEnd(argv, argc, 2);
+    if (parseCreateArgs(ctx, argv, argc, optionsEnd, &cCtx) != REDISMODULE_OK) {
         return REDISMODULE_ERR;
     }
 
@@ -1262,7 +1270,8 @@ int TSDB_alter(RedisModuleCtx *ctx, RedisModuleString **argv, int argc) {
     RedisModuleKey *key;
     RedisModuleString *keyName = argv[1];
     CreateCtx cCtx = { 0 };
-    if (parseCreateArgs(ctx, argv, argc, &cCtx) != REDISMODULE_OK) {
+    const int optionsEnd = seriesOptionsEnd(argv, argc, 2);
+    if (parseCreateArgs(ctx, argv, argc, optionsEnd, &cCtx) != REDISMODULE_OK) {
         return REDISMODULE_ERR;
     }
 
@@ -1271,19 +1280,19 @@ int TSDB_alter(RedisModuleCtx *ctx, RedisModuleString **argv, int argc) {
     if (status != GetSeriesResult_Success) {
         return REDISMODULE_ERR;
     }
-    if (RMUtil_ArgIndex("RETENTION", argv, argc) > 0) {
+    if (RMUtil_ArgIndex("RETENTION", argv, optionsEnd) > 0) {
         series->retentionTime = cCtx.retentionTime;
     }
 
-    if (RMUtil_ArgIndex("CHUNK_SIZE", argv, argc) > 0) {
+    if (RMUtil_ArgIndex("CHUNK_SIZE", argv, optionsEnd) > 0) {
         series->chunkSizeBytes = cCtx.chunkSizeBytes;
     }
 
-    if (RMUtil_ArgIndex("DUPLICATE_POLICY", argv, argc) > 0) {
+    if (RMUtil_ArgIndex("DUPLICATE_POLICY", argv, optionsEnd) > 0) {
         series->duplicatePolicy = cCtx.duplicatePolicy;
     }
 
-    if (RMUtil_ArgIndex("LABELS", argv, argc) > 0) {
+    if (optionsEnd < argc) {
         RemoveIndexedMetric(keyName);
         // free current labels
         FreeLabels(series->labels, series->labelsCount);
@@ -1294,7 +1303,7 @@ int TSDB_alter(RedisModuleCtx *ctx, RedisModuleString **argv, int argc) {
         IndexMetric(keyName, series->labels, series->labelsCount);
     }
 
-    if (RMUtil_ArgIndex("IGNORE", argv, argc) > 0) {
+    if (RMUtil_ArgIndex("IGNORE", argv, optionsEnd) > 0) {
         series->ignoreMaxTimeDiff = cCtx.ignoreMaxTimeDiff;
         series->ignoreMaxValDiff = cCtx.ignoreMaxValDiff;
     }
@@ -1522,7 +1531,8 @@ int TSDB_incrby(RedisModuleCtx *ctx, RedisModuleString **argv, int argc) {
     if (!keyExists) {
         // the key doesn't exist, lets check we have enough information to create one
         CreateCtx cCtx = { 0 };
-        if (parseCreateArgs(ctx, argv, argc, &cCtx) != REDISMODULE_OK) {
+        const int optionsEnd = labelsLoc < 0 ? argc : labelsLoc;
+        if (parseCreateArgs(ctx, argv, argc, optionsEnd, &cCtx) != REDISMODULE_OK) {
             return REDISMODULE_ERR;
         }
 
