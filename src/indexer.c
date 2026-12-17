@@ -589,9 +589,8 @@ RedisModuleDict *GetAllIndexedSeriesKeys(RedisModuleCtx *ctx) {
 
 RedisModuleString *QueryLabelsBuildPrefix(QueryLabelsSubtype subtype,
                                           RedisModuleString *labelFilter) {
-    return subtype == QueryLabelsSubtype_Labels
-               ? RedisModule_CreateStringPrintf(NULL, K_PREFIX, "")
-               : labelValueIndexKey(NULL, labelFilter, NULL);
+    return subtype == QueryLabelsSubtype_Labels ? RedisModule_CreateStringPrintf(NULL, K_PREFIX, "")
+                                                : labelValueIndexKey(NULL, labelFilter, NULL);
 }
 
 void QueryLabelsFromIndex(const char *tsKey,
