@@ -24,7 +24,6 @@ extern bool isReshardTrimming, isAsmTrimming, isAsmImporting;
 
 #define KV_PREFIX_LITERAL "__index_"
 #define K_PREFIX_LITERAL "__key_index_"
-#define KV_PREFIX KV_PREFIX_LITERAL "%s=%s"
 #define K_PREFIX K_PREFIX_LITERAL "%s"
 
 typedef enum
@@ -216,14 +215,27 @@ void labelIndexUnderKey(INDEXER_OPERATION_T op,
     }
 }
 
+// Omitting the value yields the exact prefix used by a VALUES query for this label name.
+static RedisModuleString *labelValueIndexKey(RedisModuleCtx *ctx,
+                                             RedisModuleString *name,
+                                             RedisModuleString *value) {
+    size_t nameLen;
+    const char *nameBytes = RedisModule_StringPtrLen(name, &nameLen);
+    RedisModuleString *key = RedisModule_CreateStringPrintf(ctx, KV_PREFIX_LITERAL "%zu:", nameLen);
+    RedisModule_StringAppendBuffer(ctx, key, nameBytes, nameLen);
+    if (value) {
+        size_t valueLen;
+        const char *valueBytes = RedisModule_StringPtrLen(value, &valueLen);
+        RedisModule_StringAppendBuffer(ctx, key, valueBytes, valueLen);
+    }
+    return key;
+}
+
 void IndexMetric(RedisModuleString *ts_key, Label *labels, size_t labels_count) {
-    const char *key_string, *value_string;
     for (int i = 0; i < labels_count; i++) {
-        size_t _s;
-        key_string = RedisModule_StringPtrLen(labels[i].key, &_s);
-        value_string = RedisModule_StringPtrLen(labels[i].value, &_s);
+        const char *key_string = RedisModule_StringPtrLen(labels[i].key, NULL);
         RedisModuleString *indexed_key_value =
-            RedisModule_CreateStringPrintf(NULL, KV_PREFIX, key_string, value_string);
+            labelValueIndexKey(NULL, labels[i].key, labels[i].value);
         RedisModuleString *indexed_key = RedisModule_CreateStringPrintf(NULL, K_PREFIX, key_string);
 
         labelIndexUnderKey(Indexer_Add, indexed_key_value, ts_key, labelsIndex, tsLabelIndex);
@@ -359,15 +371,12 @@ void GetPredicateKeysDicts(RedisModuleCtx *ctx,
      * Return the dictionary of all the keys that match the predicate.
      */
     RedisModuleString *index_key;
-    size_t _s;
-    const char *key = RedisModule_StringPtrLen(predicate->key, &_s);
-    const char *value;
 
     if (predicate->type == NCONTAINS || predicate->type == CONTAINS) {
         *dicts = (RedisModuleDict **)malloc(sizeof(RedisModuleDict *));
         *dicts_size = 1;
         index_key = RedisModule_CreateStringPrintf(
-            ctx, K_PREFIX, RedisModule_StringPtrLen(predicate->key, &_s));
+            ctx, K_PREFIX, RedisModule_StringPtrLen(predicate->key, NULL));
         (*dicts)[0] = RedisModule_DictGet(labelsIndex, index_key, NULL);
         RedisModule_FreeString(ctx, index_key);
 
@@ -386,8 +395,7 @@ void GetPredicateKeysDicts(RedisModuleCtx *ctx,
     *dicts_size = predicate->valueListCount;
 
     for (size_t i = 0; i < predicate->valueListCount; ++i) {
-        value = RedisModule_StringPtrLen(predicate->valuesList[i], &_s);
-        index_key = RedisModule_CreateStringPrintf(ctx, KV_PREFIX, key, value);
+        index_key = labelValueIndexKey(ctx, predicate->key, predicate->valuesList[i]);
         (*dicts)[i] = RedisModule_DictGet(labelsIndex, index_key, NULL);
         RedisModule_FreeString(ctx, index_key);
     }
@@ -581,41 +589,8 @@ RedisModuleDict *GetAllIndexedSeriesKeys(RedisModuleCtx *ctx) {
 
 RedisModuleString *QueryLabelsBuildPrefix(QueryLabelsSubtype subtype,
                                           RedisModuleString *labelFilter) {
-    return subtype == QueryLabelsSubtype_Labels
-               ? RedisModule_CreateStringPrintf(NULL, K_PREFIX, "")
-               : RedisModule_CreateStringPrintf(
-                     NULL, KV_PREFIX, RedisModule_StringPtrLen(labelFilter, NULL), "");
-}
-
-// Label keys can no longer contain '=' (parseLabelsFromArgs rejects it at creation), but
-// series indexed before that existed. For such a series, a KV entry's "key=value" content
-// is ambiguous: e.g. key "a=b" value "c" and key "a" value "b=c" both flatten differently,
-// but a VALUES(a) lookup can't tell "a=b=c" (real key "a=b") from a genuine key "a" without
-// cross-checking. A real key always has an exact "__key_index_"-prefixed leaf entry, so if
-// some OTHER real key strictly longer than candidateLabel is itself a "key=" prefix of this
-// entry's content, the content truly belongs to that longer key, not to candidateLabel.
-static bool ValuesMatchShadowedByLongerKey(RedisModuleDict *leaf,
-                                           const char *content,
-                                           size_t contentLen,
-                                           size_t candidateLabelLen) {
-    size_t kLitLen = strlen(K_PREFIX_LITERAL);
-    bool shadowed = false;
-    RedisModuleDictIter *kiter = RedisModule_DictIteratorStartC(leaf, "^", NULL, 0);
-    char *kEntryBuf;
-    size_t kEntryLen;
-    while (!shadowed && (kEntryBuf = RedisModule_DictNextC(kiter, &kEntryLen, NULL)) != NULL) {
-        if (kEntryLen <= kLitLen || memcmp(kEntryBuf, K_PREFIX_LITERAL, kLitLen) != 0) {
-            continue;
-        }
-        const char *otherKey = kEntryBuf + kLitLen;
-        size_t otherKeyLen = kEntryLen - kLitLen;
-        if (otherKeyLen > candidateLabelLen && otherKeyLen < contentLen &&
-            memcmp(content, otherKey, otherKeyLen) == 0 && content[otherKeyLen] == '=') {
-            shadowed = true;
-        }
-    }
-    RedisModule_DictIteratorStop(kiter);
-    return shadowed;
+    return subtype == QueryLabelsSubtype_Labels ? RedisModule_CreateStringPrintf(NULL, K_PREFIX, "")
+                                                : labelValueIndexKey(NULL, labelFilter, NULL);
 }
 
 void QueryLabelsFromIndex(const char *tsKey,
@@ -631,19 +606,11 @@ void QueryLabelsFromIndex(const char *tsKey,
         return;
     }
 
-    size_t kvLitLen = strlen(KV_PREFIX_LITERAL);
-    size_t candidateLabelLen = subtype == QueryLabelsSubtype_Values ? prefixLen - kvLitLen - 1 : 0;
-
     RedisModuleDictIter *iter = RedisModule_DictIteratorStartC(leaf, "^", NULL, 0);
     char *entryBuf;
     size_t entryLen;
     while ((entryBuf = RedisModule_DictNextC(iter, &entryLen, NULL)) != NULL) {
         if (entryLen < prefixLen || memcmp(entryBuf, prefixBuf, prefixLen) != 0) {
-            continue;
-        }
-        if (subtype == QueryLabelsSubtype_Values &&
-            ValuesMatchShadowedByLongerKey(
-                leaf, entryBuf + kvLitLen, entryLen - kvLitLen, candidateLabelLen)) {
             continue;
         }
         emit(userData, entryBuf + prefixLen, entryLen - prefixLen);

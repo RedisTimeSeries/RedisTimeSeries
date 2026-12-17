@@ -47,6 +47,15 @@ def test_querylabels_values():
         assert res == []
 
 
+def test_querylabels_colliding_label_pairs():
+    env = Env()
+    env.flush()
+    with env.getClusterConnectionIfNeeded() as r, env.getConnection(1) as r1:
+        r.execute_command('TS.CREATE', 'series', 'LABELS', 'a', 'b=c', 'a=b', 'c')
+        assert r1.execute_command('TS.QUERYLABELS', 'VALUES', 'a') == [b'b=c']
+        assert r1.execute_command('TS.QUERYLABELS', 'VALUES', 'a=b') == [b'c']
+
+
 def test_querylabels_no_filter():
     env = Env()
     env.flush()

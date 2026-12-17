@@ -12,7 +12,6 @@
 ## pending: command argument parsing and replies to move to the shared argument helper (MOD-21794 item 2)
 arg-index | src/query_language.c | *withLabels = RMUtil_ArgIndex("WITHLABELS", argv, argc) > 0;
 strcmp | src/consts.h | return strcmp(input_upper, str);
-format-s | src/indexer.c | #define KV_PREFIX KV_PREFIX_LITERAL "%s=%s"
 format-s | src/indexer.c | #define K_PREFIX K_PREFIX_LITERAL "%s"
 format-s | src/indexer.c | (*values)[i] = RedisModule_CreateStringPrintf(NULL, "%s", subToken);
 strcmp | src/libmr_integration.c | if (strcasecmp(key, limitLabels[i]) == 0) {
