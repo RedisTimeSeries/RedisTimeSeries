@@ -108,17 +108,17 @@ static void DoubleRecord_SendReply(RedisModuleCtx *rctx, void *record);
 static Record *LongRecord_Create(long val);
 static void ListRecord_Free(void *base);
 static void ListRecord_Add(Record *base, Record *element);
-static void *ListRecord_Deserialize(ReaderSerializationCtx *sctx, MRError **error);
+void *ListRecord_Deserialize(ReaderSerializationCtx *sctx, MRError **error);
 static void ListRecord_Serialize(WriteSerializationCtx *sctx, void *arg, MRError **error);
 static void ListRecord_SendReply(RedisModuleCtx *rctx, void *record);
 static void MapRecord_Free(void *base);
 static void MapRecord_Add(Record *base, Record *element);
-static void *MapRecord_Deserialize(ReaderSerializationCtx *sctx, MRError **error);
+void *MapRecord_Deserialize(ReaderSerializationCtx *sctx, MRError **error);
 static void MapRecord_Serialize(WriteSerializationCtx *sctx, void *arg, MRError **error);
 static void MapRecord_SendReply(RedisModuleCtx *rctx, void *record);
 static void StringRecord_Free(void *base);
 static void StringRecord_Serialize(WriteSerializationCtx *sctx, void *base, MRError **error);
-static void *StringRecord_Deserialize(ReaderSerializationCtx *sctx, MRError **error);
+void *StringRecord_Deserialize(ReaderSerializationCtx *sctx, MRError **error);
 static void StringRecord_SendReply(RedisModuleCtx *rctx, void *r);
 static void NullRecord_SendReply(RedisModuleCtx *rctx, void *base);
 static void NullRecord_Serialize(WriteSerializationCtx *sctx, void *arg, MRError **error);
@@ -483,7 +483,7 @@ err:
     return NULL;
 }
 
-static void *QueryPredicates_ArgDeserialize(ReaderSerializationCtx *sctx, MRError **error) {
+void *QueryPredicates_ArgDeserialize(ReaderSerializationCtx *sctx, MRError **error) {
     return QueryPredicates_ArgDeserialize_impl(sctx, error, true)
                ?: QueryPredicates_ArgDeserialize_impl(sctx, error, false);
 }
@@ -1685,7 +1685,7 @@ static void StringRecord_Serialize(WriteSerializationCtx *sctx, void *base, MREr
  * (deps/LibMR/src/record.c) writes r->recordType through the returned pointer without checking it.
  * So a malformed record is reported as an empty record of the expected type instead - the message
  * contributes no data and every consumer stays on well-defined memory. */
-static void *StringRecord_Deserialize(ReaderSerializationCtx *sctx, MRError **error) {
+void *StringRecord_Deserialize(ReaderSerializationCtx *sctx, MRError **error) {
     size_t size = 0;
     const char *temp = MR_SerializationCtxReadBuffer(sctx, &size, error);
     /* On an out-of-bounds read the reader returns NULL but still reports the length declared on the
@@ -1792,7 +1792,7 @@ static void MapRecord_Serialize(WriteSerializationCtx *sctx, void *arg, MRError 
     }
 }
 
-static void *MapRecord_Deserialize(ReaderSerializationCtx *sctx, MRError **error) {
+void *MapRecord_Deserialize(ReaderSerializationCtx *sctx, MRError **error) {
     const long long size = MR_SerializationCtxReadLongLong(sctx, error);
     /* `size` is taken straight off the wire, so it is not a trustworthy element count: it bounds
      * both the pre-allocation and the decode loop. Pre-allocate only up to a sane cap (the array
@@ -1879,7 +1879,7 @@ static void ListRecord_Serialize(WriteSerializationCtx *sctx, void *arg, MRError
     }
 }
 
-static void *ListRecord_Deserialize(ReaderSerializationCtx *sctx, MRError **error) {
+void *ListRecord_Deserialize(ReaderSerializationCtx *sctx, MRError **error) {
     const long long size = MR_SerializationCtxReadLongLong(sctx, error);
     /* See MapRecord_Deserialize(): the wire element count bounds neither the allocation nor the
      * loop on its own. */
