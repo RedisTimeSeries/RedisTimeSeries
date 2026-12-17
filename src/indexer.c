@@ -75,7 +75,9 @@ void FreeLabels(void *value, size_t labelsCount) {
     free(labels);
 }
 
-static int parseValueList(const char *token, size_t token_len, size_t *count,
+static int parseValueList(const char *token,
+                          size_t token_len,
+                          size_t *count,
                           RedisModuleString ***values) {
     if (token_len == 0 || token[token_len - 1] != ')') {
         return TSDB_ERROR;
@@ -118,12 +120,15 @@ int parsePredicate(RedisModuleCtx *ctx,
                    const char *separator) {
     const char *end = label_value_pair + label_value_pair_size;
     const char *eq = memchr(label_value_pair, '=', label_value_pair_size);
-    if (!eq) return TSDB_ERROR;
+    if (!eq)
+        return TSDB_ERROR;
 
     // Extract key
     size_t keyLen = eq - label_value_pair;
-    if (separator[0] == '!' && keyLen > 0) keyLen--;
-    if (keyLen == 0) return TSDB_ERROR;
+    if (separator[0] == '!' && keyLen > 0)
+        keyLen--;
+    if (keyLen == 0)
+        return TSDB_ERROR;
     retQuery->key = RedisModule_CreateString(NULL, label_value_pair, keyLen);
 
     // Extract value
@@ -200,13 +205,18 @@ static void appendString(RedisModuleCtx *ctx, RedisModuleString *dst, RedisModul
     RedisModule_StringAppendBuffer(ctx, dst, bytes, len);
 }
 
-static RedisModuleString *indexKey(RedisModuleCtx *ctx, RedisModuleString *name, bool withValue,
+static RedisModuleString *indexKey(RedisModuleCtx *ctx,
+                                   RedisModuleString *name,
+                                   bool withValue,
                                    RedisModuleString *value) {
     const char *prefix = withValue ? KV_PREFIX_LITERAL : K_PREFIX_LITERAL;
     RedisModuleString *key = RedisModule_CreateString(ctx, prefix, strlen(prefix));
-    if (name) appendString(ctx, key, name);
-    if (withValue) RedisModule_StringAppendBuffer(ctx, key, "=", 1);
-    if (value) appendString(ctx, key, value);
+    if (name)
+        appendString(ctx, key, name);
+    if (withValue)
+        RedisModule_StringAppendBuffer(ctx, key, "=", 1);
+    if (value)
+        appendString(ctx, key, value);
     return key;
 }
 

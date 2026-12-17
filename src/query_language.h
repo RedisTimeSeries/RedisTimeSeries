@@ -117,7 +117,8 @@ typedef struct CreateCtx
     double ignoreMaxValDiff;
 } CreateCtx;
 
-typedef enum {
+typedef enum
+{
     LABELS_FROM_WRITE,
     LABELS_FROM_SHARD_REPLY,
 } LabelSource;

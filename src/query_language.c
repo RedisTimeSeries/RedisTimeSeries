@@ -65,7 +65,7 @@ int parseLabelsFromArgs(RedisModuleString **argv,
                         size_t *label_count,
                         Label **labels,
                         LabelSource source) {
-    static const char forbiddenBytes[] = {'(', ')', ','};
+    static const char forbiddenBytes[] = { '(', ')', ',' };
     int pos = RMUtil_ArgIndex("LABELS", argv, argc);
     int first_label_pos = pos + 1;
     Label *labelsResult = NULL;
@@ -96,9 +96,11 @@ int parseLabelsFromArgs(RedisModuleString **argv,
             bool legalKey = keyLen > 0;
             bool fromShard = source == LABELS_FROM_SHARD_REPLY;
             // Shards can return label values accepted by an older version.
-            bool legalValue = (fromShard && value == NULL) ||
-                              (valueLen > 0 && (fromShard || !containsAnyByte(
-                                  valueStr, valueLen, forbiddenBytes, sizeof(forbiddenBytes))));
+            bool legalValue =
+                (fromShard && value == NULL) ||
+                (valueLen > 0 &&
+                 (fromShard ||
+                  !containsAnyByte(valueStr, valueLen, forbiddenBytes, sizeof(forbiddenBytes))));
             if (!(legalKey && legalValue)) {
                 FreeLabels(labelsResult, i); // need to release prior key values too
                 return REDISMODULE_ERR;
