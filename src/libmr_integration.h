@@ -130,6 +130,7 @@ typedef struct QueryLabelsArg
 } QueryLabelsArg;
 
 // Drops a reference; frees the arg (and its predicates/strings) once refCount hits 0.
+void QueryPredicates_ObjectFree(void *arg);
 void QueryLabelsArg_ObjectFree(void *arg);
 
 MRRecordType *GetMapRecordType();
