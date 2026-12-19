@@ -18,6 +18,14 @@ runs:
         pattern: rts-packages-*
         path: bin/artifacts
         merge-multiple: true
+    - name: Check packages before assuming the AWS role
+      shell: bash
+      run: |
+        if ! compgen -G 'bin/artifacts/redistimeseries.*.zip' > /dev/null ||
+           ! compgen -G 'bin/artifacts/snapshots/redistimeseries.*.zip' > /dev/null; then
+          echo '::error::Expected both module and snapshot ZIPs to publish'
+          exit 1
+        fi
     - name: Configure AWS credentials # todo - use aws role instead
       uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e
       with:
@@ -35,8 +43,6 @@ runs:
         : "${AWS_SESSION_TOKEN:?Missing AWS session token}"
         # Configure AWS CLI with provided credentials and region
         : "${AWS_ACCESS_KEY_ID:?}" "${AWS_SECRET_ACCESS_KEY:?}" "${AWS_REGION:?}"
-        compgen -G 'bin/artifacts/redistimeseries.*.zip' > /dev/null
-        compgen -G 'bin/artifacts/snapshots/redistimeseries.*.zip' > /dev/null
         SNAPSHOT=1 ./sbin/upload-artifacts
         RELEASE=1 STAGING=1 ./sbin/upload-artifacts
         if [[ $GITHUB_REF =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then

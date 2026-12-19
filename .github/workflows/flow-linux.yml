@@ -70,6 +70,7 @@ jobs:
   publish:
     needs: build
     if: >-
+      !cancelled() &&
       github.repository == 'RedisTimeSeries/RedisTimeSeries' && github.event_name == 'workflow_dispatch' &&
       github.ref == 'refs/heads/master' && github.ref_protected &&
       !inputs.build_only && !inputs.run_valgrind && !inputs.run_sanitizer

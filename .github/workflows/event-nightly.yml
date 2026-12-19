@@ -157,6 +157,7 @@ jobs:
   publish:
     needs: [prepare-values, build-linux-x64, build-linux-arm64, macos]
     if: >-
+      !cancelled() && needs.prepare-values.result == 'success' &&
       github.repository == 'RedisTimeSeries/RedisTimeSeries' && github.ref == 'refs/heads/master' && github.ref_protected &&
       (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
