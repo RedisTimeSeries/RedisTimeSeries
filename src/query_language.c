@@ -49,19 +49,24 @@ static int parseTimestamp(RedisModuleString *string, timestamp_t *out) {
     return REDISMODULE_OK;
 }
 
+int countArgsBeforeLabels(RedisModuleString **argv, int argc) {
+    int pos = RMUtil_ArgIndex("LABELS", argv, argc);
+    return pos < 0 ? argc : pos;
+}
+
 int parseLabelsFromArgs(RedisModuleString **argv,
                         int argc,
                         size_t *label_count,
                         Label **labels,
                         bool allow_null_values) {
-    int pos = RMUtil_ArgIndex("LABELS", argv, argc);
-    int first_label_pos = pos + 1;
+    int pos = countArgsBeforeLabels(argv, argc);
     Label *labelsResult = NULL;
     *label_count = 0;
-    if (pos < 0) {
+    if (pos == argc) {
         *labels = NULL;
         return REDISMODULE_OK;
     }
+    int first_label_pos = pos + 1;
     *label_count = (size_t)(max(0, (argc - first_label_pos) / 2));
     if (*label_count > TS_MAX_LABELS_COUNT) {
         *labels = NULL;

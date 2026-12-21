@@ -1093,10 +1093,9 @@ static inline int add(RedisModuleCtx *ctx,
     if (argc > 4) {
         // LABELS consumes the remaining arguments as label names and values.
         RedisModuleString **options = argv + 4;
-        int count = argc - 4;
-        int labels = RMUtil_ArgIndex("LABELS", options, count);
-        if (ParseDuplicatePolicy(ctx, options, labels < 0 ? count : labels,
-                                 TS_ADD_DUPLICATE_POLICY_ARG, &dp, NULL) != TSDB_OK) {
+        int optionCount = countArgsBeforeLabels(options, argc - 4);
+        if (ParseDuplicatePolicy(
+                ctx, options, optionCount, TS_ADD_DUPLICATE_POLICY_ARG, &dp, NULL) != TSDB_OK) {
             return REDISMODULE_ERR;
         }
     }
