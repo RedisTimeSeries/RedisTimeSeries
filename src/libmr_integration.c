@@ -80,7 +80,7 @@ MRRecordType *GetStringListRecordType() {
     return StringListRecordType;
 }
 
-static void QueryPredicates_ObjectFree(void *arg) {
+void QueryPredicates_ObjectFree(void *arg) {
     QueryPredicates_Arg *predicate_list = arg;
 
     if (__atomic_sub_fetch(&predicate_list->refCount, 1, __ATOMIC_RELAXED) > 0) {
