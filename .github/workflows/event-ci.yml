@@ -131,10 +131,9 @@ jobs:
     needs: [prepare-values]
     with:
       # macOS tests are serial (PARALLEL=0) and cannot be sharded. On PRs run a
-      # compile-only smoke on the newest macOS only, one per arch: macos-26
-      # (arm) + macos-26-intel (intel). The full 6-variant macOS test matrix
-      # runs in event-nightly.
-      os: macos-26 macos-26-intel
+      # compile-only smoke per arch. Keep Intel on macOS 15 because macOS 26
+      # Intel runners disconnect (MOD-20156); exercise that image nightly only.
+      os: macos-26 macos-15-intel
       redis-ref: ${{needs.prepare-values.outputs.redis-ref}}
       build_only: true
     secrets: inherit
