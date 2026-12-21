@@ -153,6 +153,12 @@ void *SeriesRecord_Deserialize(ReaderSerializationCtx *sctx, MRError **error);
 void SeriesRecord_SendReply(RedisModuleCtx *rctx, void *record);
 Series *SeriesRecord_IntoSeries(SeriesRecord *record);
 
+/* Internal wire decoders exposed for crafted-buffer regression tests. */
+void *QueryPredicates_ArgDeserialize(ReaderSerializationCtx *sctx, MRError **error);
+void *StringRecord_Deserialize(ReaderSerializationCtx *sctx, MRError **error);
+void *MapRecord_Deserialize(ReaderSerializationCtx *sctx, MRError **error);
+void *ListRecord_Deserialize(ReaderSerializationCtx *sctx, MRError **error);
+
 int register_mr(RedisModuleCtx *ctx, long long numThreads);
 int LibMR_ResizeExecutionThreadPoolIfUnstarted(long long numThreads);
 bool LibMR_IsInitialized();
