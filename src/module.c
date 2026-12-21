@@ -1084,7 +1084,23 @@ static inline int add(RedisModuleCtx *ctx,
     Series *series = NULL;
     DuplicatePolicy dp = DP_NONE;
 
-    if (argv != NULL && RedisModule_KeyType(key) == REDISMODULE_KEYTYPE_EMPTY) {
+    const bool create = argv != NULL && RedisModule_KeyType(key) == REDISMODULE_KEYTYPE_EMPTY;
+    if (!create && RedisModule_ModuleTypeGetType(key) != SeriesType) {
+        RTS_ReplyGeneralError(ctx, "TSDB: the key is not a TSDB key");
+        return REDISMODULE_ERR;
+    }
+
+    if (argc > 4) {
+        // LABELS consumes the remaining arguments as label names and values.
+        RedisModuleString **options = argv + 4;
+        int optionCount = countArgsBeforeLabels(options, argc - 4);
+        if (ParseDuplicatePolicy(
+                ctx, options, optionCount, TS_ADD_DUPLICATE_POLICY_ARG, &dp, NULL) != TSDB_OK) {
+            return REDISMODULE_ERR;
+        }
+    }
+
+    if (create) {
         // the key doesn't exist, lets check we have enough information to create one
         CreateCtx cCtx = { 0 };
         if (parseCreateArgs(ctx, argv, argc, &cCtx) != REDISMODULE_OK) {
@@ -1093,17 +1109,8 @@ static inline int add(RedisModuleCtx *ctx,
 
         CreateTsKey(ctx, keyName, &cCtx, &series, &key);
         SeriesCreateRulesFromGlobalConfig(ctx, keyName, series, cCtx.labels, cCtx.labelsCount);
-    } else if (RedisModule_ModuleTypeGetType(key) != SeriesType) {
-        RTS_ReplyGeneralError(ctx, "TSDB: the key is not a TSDB key");
-        return REDISMODULE_ERR;
     } else {
         series = RedisModule_ModuleTypeGetValue(key);
-        //  override key and database configuration for DUPLICATE_POLICY
-        if (argv != NULL &&
-            ParseDuplicatePolicy(ctx, argv, argc, TS_ADD_DUPLICATE_POLICY_ARG, &dp, NULL) !=
-                TSDB_OK) {
-            return REDISMODULE_ERR;
-        }
     }
     const int rv = internalAdd(ctx, series, timestamp, value, dp, true);
     RedisModule_CloseKey(key);
