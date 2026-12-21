@@ -4,6 +4,24 @@ import redis
 from includes import *
 
 
+def test_filter_value_starting_with_equals():
+    env = Env()
+    with env.getClusterConnectionIfNeeded() as r, env.getConnection(1) as r1:
+        r.execute_command('TS.CREATE', 'plain', 'LABELS', 'a', 'b')
+        r.execute_command('TS.CREATE', 'leading-equals', 'LABELS', 'a', '=b')
+        assert r1.execute_command('TS.QUERYINDEX', 'a=b') == [b'plain']
+        assert r1.execute_command('TS.QUERYINDEX', 'a==b') == [b'leading-equals']
+
+
+def test_list_filter_with_nul_in_label_values():
+    env = Env()
+    with env.getClusterConnectionIfNeeded() as r, env.getConnection(1) as r1:
+        r.execute_command('TS.CREATE', 'first', 'LABELS', 'n', b'v\x00a')
+        r.execute_command('TS.CREATE', 'second', 'LABELS', 'n', b'v\x00b')
+        r.execute_command('TS.CREATE', 'same-prefix', 'LABELS', 'n', b'v\x00c')
+        assert sorted(r1.execute_command('TS.QUERYINDEX', b'n=(v\x00a,v\x00b)')) == [b'first', b'second']
+
+
 def test_label_index():
     env = Env()
     with env.getClusterConnectionIfNeeded() as r, env.getConnection(1) as r1:

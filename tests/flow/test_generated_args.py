@@ -239,8 +239,8 @@ KNOWN_FAILURES = [
      'MOD-21749: NUL-suffixed ENCODING value'),
     (r'label: TS\.(CREATE|ALTER|ADD|INCRBY|DECRBY) LABELS ', 'MOD-21792: a label named like an option sets that option'),
     (r'label: TS\.(MGET|MRANGE|MREVRANGE) SELECTED_LABELS ', 'MOD-21746: SELECTED_LABELS stops at any QUERY_TOKENS word'),
-    (r'binary: TS\.(CREATE|ALTER|ADD|INCRBY|DECRBY) then TS\.(QUERYINDEX|MGET|MRANGE|MREVRANGE|QUERYLABELS) ',
-     'MOD-21793: the label index and filter parsing truncate at NUL'),
+    (r'binary: TS\.(CREATE|ALTER|ADD|INCRBY|DECRBY) then TS\.((MGET|MRANGE|MREVRANGE) SELECTED_LABELS|MRANGE GROUPBY) ',
+     'MOD-21793: binary label selection and grouping still truncate at NUL'),
     (r'drop: TS\.(CREATE|ALTER|ADD|INCRBY|DECRBY) (g after LABELS|\d after g) accepted wrote$',
      'MOD-21745: an incomplete label pair is dropped'),
     # A dropped keyword leaves its value behind as an unknown token.
