@@ -139,7 +139,11 @@ int ParseDuplicatePolicy(RedisModuleCtx *ctx,
 
 int parseEncodingArgs(RedisModuleCtx *ctx, RedisModuleString **argv, int argc, int *options);
 
-int parseCreateArgs(RedisModuleCtx *ctx, RedisModuleString **argv, int argc, CreateCtx *cCtx);
+int parseCreateArgs(RedisModuleCtx *ctx,
+                    RedisModuleString **argv,
+                    int argc,
+                    int optionsEnd,
+                    CreateCtx *cCtx);
 
 int ParseAggSpec(RedisModuleCtx *ctx, const char *spec, size_t specLen, int *agg_types);
 

@@ -237,7 +237,6 @@ KNOWN_FAILURES = [
      'MOD-21749: NUL-suffixed - and + range bounds'),
     (r"variant: TS\.(CREATE|ADD|INCRBY|DECRBY) (UN)?COMPRESSED -> '(UN)?COMPRESSED\\x00x' accepted wrote",
      'MOD-21749: NUL-suffixed ENCODING value'),
-    (r'label: TS\.(CREATE|ALTER|ADD|INCRBY|DECRBY) LABELS ', 'MOD-21792: a label named like an option sets that option'),
     (r'label: TS\.(MGET|MRANGE|MREVRANGE) SELECTED_LABELS ', 'MOD-21746: SELECTED_LABELS stops at any QUERY_TOKENS word'),
     (r'binary: TS\.(CREATE|ALTER|ADD|INCRBY|DECRBY) then TS\.(QUERYINDEX|MGET|MRANGE|MREVRANGE|QUERYLABELS) ',
      'MOD-21793: the label index and filter parsing truncate at NUL'),

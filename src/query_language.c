@@ -209,17 +209,23 @@ int parseIgnoreArgs(RedisModuleCtx *ctx,
     return TSDB_OK;
 }
 
-int parseCreateArgs(RedisModuleCtx *ctx, RedisModuleString **argv, int argc, CreateCtx *cCtx) {
+int parseCreateArgs(RedisModuleCtx *ctx,
+                    RedisModuleString **argv,
+                    int argc,
+                    int optionsEnd,
+                    CreateCtx *cCtx) {
     cCtx->retentionTime = TSGlobalConfig.retentionPolicy;
     cCtx->chunkSizeBytes = TSGlobalConfig.chunkSizeBytes;
     cCtx->labelsCount = 0;
     cCtx->labels = NULL;
-    if (parseLabelsFromArgs(argv, argc, &cCtx->labelsCount, &cCtx->labels, false) ==
+    if (parseLabelsFromArgs(
+            argv + optionsEnd, argc - optionsEnd, &cCtx->labelsCount, &cCtx->labels, false) ==
         REDISMODULE_ERR) {
         RTS_ReplyGeneralError(ctx, "TSDB: Couldn't parse LABELS");
         goto err_exit;
     }
 
+    argc = optionsEnd;
     if (RMUtil_ArgIndex("RETENTION", argv, argc) > 0 &&
         RMUtil_ParseArgsAfter("RETENTION", argv, argc, "l", &cCtx->retentionTime) !=
             REDISMODULE_OK) {
