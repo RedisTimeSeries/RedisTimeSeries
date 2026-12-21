@@ -1,7 +1,6 @@
 name: Event Nightly
 
 permissions:
-  id-token: write
   contents: read
   packages: read
 
@@ -128,7 +127,7 @@ jobs:
     uses: ./.github/workflows/flow-linter.yml
     secrets: inherit
   build-linux-x64:
-    uses: ./.github/workflows/flow-linux.yml
+    uses: ./.github/workflows/build-linux.yml
     needs: [prepare-values]
     with:
       arch: x64
@@ -138,7 +137,7 @@ jobs:
       quick: false
     secrets: inherit
   build-linux-arm64:
-    uses: ./.github/workflows/flow-linux.yml
+    uses: ./.github/workflows/build-linux.yml
     needs: [prepare-values]
     with:
       arch: arm64
@@ -148,15 +147,34 @@ jobs:
       quick: false
     secrets: inherit
   macos:
-    uses: ./.github/workflows/flow-macos.yml
+    uses: ./.github/workflows/build-macos.yml
     needs: [prepare-values]
     with:
       redis-ref: ${{needs.prepare-values.outputs.redis-ref}}
       beta-version: ${{needs.prepare-values.outputs.beta-version}}
       quick: false
     secrets: inherit
+  publish:
+    needs: [prepare-values, build-linux-x64, build-linux-arm64, macos]
+    if: >-
+      !cancelled() && needs.prepare-values.result == 'success' &&
+      github.repository == 'RedisTimeSeries/RedisTimeSeries' && github.ref == 'refs/heads/master' && github.ref_protected &&
+      (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          submodules: true
+      - uses: ./.github/actions/upload-artifacts-to-s3-without-make
+        with:
+          role-to-assume: ${{ vars.AWS_BUILD_ROLE_ARN }}
+          beta-version: ${{ needs.prepare-values.outputs.beta-version }}
   linux-valgrind:
-    uses: ./.github/workflows/flow-linux.yml
+    uses: ./.github/workflows/build-linux.yml
     needs: [prepare-values]
     with:
       arch: x64
@@ -166,7 +184,7 @@ jobs:
       run_valgrind: true
     secrets: inherit
   linux-sanitizer:
-    uses: ./.github/workflows/flow-linux.yml
+    uses: ./.github/workflows/build-linux.yml
     needs: [prepare-values]
     with:
       arch: x64
@@ -201,7 +219,7 @@ jobs:
   notify-results:
     name: Aggregate Results & Notify
     runs-on: ubuntu-latest
-    needs: [benchmark-comparison, random-traffic, prepare-values, linter, build-linux-x64, build-linux-arm64, macos, linux-valgrind, linux-sanitizer, coverage]
+    needs: [benchmark-comparison, random-traffic, prepare-values, linter, build-linux-x64, build-linux-arm64, macos, linux-valgrind, linux-sanitizer, coverage, publish]
     if: always() && (github.event_name == 'schedule' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch')
     permissions:
       actions: read
@@ -230,6 +248,7 @@ jobs:
             "build-linux-x64": "${{ needs.build-linux-x64.result }}",
             "build-linux-arm64": "${{ needs.build-linux-arm64.result }}",
             "macos": "${{ needs.macos.result }}",
+            "publish": "${{ needs.publish.result }}",
             "linux-valgrind": "${{ needs.linux-valgrind.result }}",
             "linux-sanitizer": "${{ needs.linux-sanitizer.result }}",
             "random-traffic": "${{ needs.random-traffic.result }}"

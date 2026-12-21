@@ -1,21 +1,10 @@
 name: Upload Artifacts to S3
-description: |
-  Uploads module artifacts to S3 bucket.
+description: Upload packaged modules from this workflow run to S3
 
 inputs:
-  aws-access-key-id:
-    description: 'AWS Access Key ID'
-    required: false
-  aws-secret-access-key:
-    description: 'AWS Secret Access Key'
-    required: false
-  github-ref:
-    description: 'GitHub ref'
+  role-to-assume:
+    description: AWS role for the trusted build or approved release
     required: true
-  osnick:
-    description: 'OS Nickname'
-    required: false
-    default: ''
   beta-version:
     description: 'Beta version for S3 uploads'
     required: false
@@ -24,62 +13,44 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Configure AWS credentials and upload artifcats # todo - use aws role instead
+    - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+      with:
+        pattern: rts-packages-*
+        path: bin/artifacts
+        merge-multiple: true
+    - name: Check packages before assuming the AWS role
+      shell: bash
+      run: |
+        if ! compgen -G 'bin/artifacts/redistimeseries.*.zip' > /dev/null ||
+           ! compgen -G 'bin/artifacts/snapshots/redistimeseries.*.zip' > /dev/null; then
+          echo '::error::Expected both module and snapshot ZIPs to publish'
+          exit 1
+        fi
+    - name: Configure AWS credentials # todo - use aws role instead
+      uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e
+      with:
+        # Variables from the workflow
+        role-to-assume: ${{ inputs.role-to-assume }}
+        role-session-name: rts-${{ github.run_id }}-${{ github.run_attempt }}
+        aws-region: ${{ vars.AWS_REGION }}
+    - name: Publish packages
       shell: bash
       env:
         INPUT_BETA_VERSION: ${{ inputs.beta-version }}
-        INPUT_GITHUB_REF: ${{ inputs.github-ref }}
+        ALL_PLATFORMS: '1'
       run: |
-          echo ::group::install aws cli
-          python3 -m venv .aws-cli-venv && source .aws-cli-venv/bin/activate &&
-          pip3 install --upgrade pip && pip3 install --no-cache-dir awscli && rm -rf /var/cache/apk/*
-          echo ::endgroup::
-
-          # Variables from the workflow
-          export AWS_ACCESS_KEY_ID="${{ inputs.aws-access-key-id }}"
-          export AWS_SECRET_ACCESS_KEY="${{ inputs.aws-secret-access-key }}"
-          export AWS_REGION="us-east-1"
-          # Check if the required environment variables are set
-          if [ -z "$AWS_ACCESS_KEY_ID" ] || [ -z "$AWS_SECRET_ACCESS_KEY" ] || [ -z "$AWS_REGION" ]; then
-            echo "Missing AWS credentials or region configuration."
-            exit 1
+        # Check if the required environment variables are set
+        : "${AWS_SESSION_TOKEN:?Missing AWS session token}"
+        # Configure AWS CLI with provided credentials and region
+        : "${AWS_ACCESS_KEY_ID:?}" "${AWS_SECRET_ACCESS_KEY:?}" "${AWS_REGION:?}"
+        SNAPSHOT=1 ./sbin/upload-artifacts
+        RELEASE=1 STAGING=1 ./sbin/upload-artifacts
+        if [[ $GITHUB_REF =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          RELEASE=1 ./sbin/upload-artifacts
+        else
+          # Use provided beta version if available
+          if [[ -n "$INPUT_BETA_VERSION" ]]; then
+            # Upload to beta folder
+            BETA_VERSION="$INPUT_BETA_VERSION" BETA=1 ./sbin/upload-artifacts
           fi
-          # Configure AWS CLI with provided credentials and region
-          echo "Configuring AWS CLI with access keys..."
-          aws configure set aws_access_key_id "$AWS_ACCESS_KEY_ID"
-          aws configure set aws_secret_access_key "$AWS_SECRET_ACCESS_KEY"
-          aws configure set region "$AWS_REGION"
-          
-          if [[ -n "${{ inputs.osnick }}" ]]; then
-            export OSNICK="${{ inputs.osnick }}"
-          fi
-
-          echo ::group::upload artifacts
-            SNAPSHOT=1 SHOW=1 VERBOSE=1 ./sbin/upload-artifacts
-          echo ::endgroup::
-          echo ::group::upload staging release
-            RELEASE=1 SHOW=1 STAGING=1 VERBOSE=1 ./sbin/upload-artifacts
-          echo ::endgroup::
-          
-          echo ::group::upload production release
-            REF="$INPUT_GITHUB_REF"
-            PATTERN="refs/tags/v[0-9]+.*"
-            if [[ -z "$INPUT_BETA_VERSION" && $REF =~ $PATTERN ]]; then
-              echo "This is a tagged build"
-              RELEASE=1 SHOW=1 VERBOSE=1 ./sbin/upload-artifacts
-            fi
-          echo ::endgroup::
-          
-          echo ::group::upload to beta folder with version
-            # Use provided beta version if available
-            if [[ -n "$INPUT_BETA_VERSION" ]]; then
-              BETA_VERSION="$INPUT_BETA_VERSION"
-              echo "Using provided beta version: ${BETA_VERSION}"
-              
-              # Upload to beta folder
-              export BETA_VERSION="${BETA_VERSION}"
-              BETA=1 SHOW=1 VERBOSE=1 ./sbin/upload-artifacts
-            else
-              echo "No beta version provided, skipping beta upload"
-            fi
-          echo ::endgroup::
+        fi

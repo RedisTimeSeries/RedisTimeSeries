@@ -1,7 +1,6 @@
 name: Event TAG
 
 permissions:
-  id-token: write
   contents: read
   packages: read
   
@@ -19,6 +18,9 @@ on:
 jobs:
   prepare-values:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     outputs:
       redis-ref: ${{ steps.set-env.outputs.redis-ref }}
     steps:
@@ -37,6 +39,18 @@ jobs:
         env:
           GITHUB_REF: ${{ github.ref }}
         run: ./sbin/validate-tag-version
+      - name: Check release environment
+        if: github.repository == 'RedisTimeSeries/RedisTimeSeries'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          environment="repos/$GITHUB_REPOSITORY/environments/release"
+          gh api "$environment" | jq -e '
+            .deployment_branch_policy.custom_branch_policies and
+            any(.protection_rules[]; .type == "required_reviewers" and (.reviewers | length) > 0)'
+          gh api "$environment/deployment-branch-policies" | jq -e '
+            .total_count == 1 and .branch_policies[0].type == "tag" and .branch_policies[0].name == "v*"'
       - name: set env
         id: set-env
         env:
@@ -52,7 +66,7 @@ jobs:
     needs: [prepare-values]
     secrets: inherit
   build-linux-x64:
-    uses: ./.github/workflows/flow-linux.yml
+    uses: ./.github/workflows/build-linux.yml
     needs: [prepare-values]
     with:
       arch: x64
@@ -60,7 +74,7 @@ jobs:
       redis-ref: ${{needs.prepare-values.outputs.redis-ref}}
     secrets: inherit
   build-linux-arm64:
-    uses: ./.github/workflows/flow-linux.yml
+    uses: ./.github/workflows/build-linux.yml
     needs: [prepare-values]
     with:
       arch: arm64
@@ -68,8 +82,27 @@ jobs:
       redis-ref: ${{needs.prepare-values.outputs.redis-ref}}
     secrets: inherit
   macos:
-    uses: ./.github/workflows/flow-macos.yml
+    uses: ./.github/workflows/build-macos.yml
     needs: [prepare-values]
     with:
       redis-ref: ${{needs.prepare-values.outputs.redis-ref}}
     secrets: inherit
+
+  publish:
+    needs: [build-linux-x64, build-linux-arm64, macos]
+    if: >-
+      github.repository == 'RedisTimeSeries/RedisTimeSeries' && startsWith(github.ref, 'refs/tags/v') &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    environment: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          submodules: true
+      - uses: ./.github/actions/upload-artifacts-to-s3-without-make
+        with:
+          role-to-assume: ${{ vars.AWS_RELEASE_ROLE_ARN }}
