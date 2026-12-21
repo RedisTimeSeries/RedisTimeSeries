@@ -162,7 +162,9 @@ jobs:
           read -r -a OS_LIST <<< "$OS"
           if [ "$QUICK" != "true" ] && { [ "$RUN_VALGRIND" == "true" ] || [ "$RUN_SANITIZER" == "true" ] || [ "$SHARD_TOPOLOGIES" == "true" ]; }; then
             for os in "${OS_LIST[@]}"; do
-              for topo in gen slaves aof aof_slaves oss_cluster tls_cluster; do
+              # tls_cluster runs as two halves: a single serial valgrind pass takes
+              # about 4-6h and hit GitHub's 6h job limit (MOD-22100).
+              for topo in gen slaves aof aof_slaves oss_cluster tls_cluster_1 tls_cluster_2; do
                 MATRIX="${MATRIX}{\"os\": \"${os}\", \"topo\": \"${topo}\"},"
               done
             done
@@ -277,7 +279,11 @@ jobs:
             aof)         TOPO_ARGS="GEN=0 SLAVES=0 AOF=1 AOF_SLAVES=0 OSS_CLUSTER=0 TLS_CLUSTER=0" ;;
             aof_slaves)  TOPO_ARGS="GEN=0 SLAVES=0 AOF=0 AOF_SLAVES=1 OSS_CLUSTER=0 TLS_CLUSTER=0" ;;
             oss_cluster) TOPO_ARGS="GEN=0 SLAVES=0 AOF=0 AOF_SLAVES=0 OSS_CLUSTER=1 TLS_CLUSTER=0" ;;
-            tls_cluster) TOPO_ARGS="GEN=0 SLAVES=0 AOF=0 AOF_SLAVES=0 OSS_CLUSTER=0 TLS_CLUSTER=1" ;;
+            tls_cluster_1|tls_cluster_2)
+              # Each half runs every other test file (sorted by name).
+              # ponytail: split by file name, not by measured time; rebalance if one half nears the 6h limit.
+              (cd tests/flow && ls test*.py | awk -v half="${TOPO##*_}" 'NR % 2 == half % 2') > tests/flow/tls_half.txt
+              TOPO_ARGS="GEN=0 SLAVES=0 AOF=0 AOF_SLAVES=0 OSS_CLUSTER=0 TLS_CLUSTER=1 TESTFILE=tests/flow/tls_half.txt" ;;
           esac
           bash .github/scripts/tracebit-docker.sh run --rm \
             -v ${{ github.workspace }}:/workspace \
