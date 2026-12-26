@@ -14,7 +14,7 @@ import time
 from redis.client import parse_info
 import yaml
 
-from compare_local import prepare_datasets, standalone_specs, run_pairs, throughput
+from compare_local import load_comparison_config, prepare_datasets, standalone_specs, run_pairs, throughput
 
 
 class RemoteResetError(RuntimeError):
@@ -132,7 +132,7 @@ def run_one(spec, module, directory, datasets, inventory, key, remote_config):
     module_alias = directory / f'redistimeseries-{module_sha}{module.suffix}'
     module_alias.symlink_to(module.resolve())
     remote_module = '/tmp/' + module_alias.name
-    config = yaml.safe_load(spec.read_text())
+    config = load_comparison_config(spec)
     config.pop('kpis', None)  # Relative comparison, not the historical AWS floors.
     config['remote'] = remote_config
     config['setups'] = ['oss-standalone']

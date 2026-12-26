@@ -7,6 +7,8 @@ import json
 import math
 import os
 from pathlib import Path
+import re
+import shlex
 import shutil
 import signal
 import socket
@@ -31,6 +33,53 @@ def standalone_specs(source):
     return [path for path in sorted(source.glob("*.yml"))
             if path.name != "defaults.yml"
             and "oss-standalone" in yaml.safe_load(path.read_text()).get("setups", ["oss-standalone"])]
+
+
+CROSS_SHARD_COMMANDS = {"TS.MGET", "TS.MRANGE", "TS.MREVRANGE", "TS.QUERYINDEX"}
+
+
+def is_cross_shard(command):
+    words = shlex.split(command)
+    return bool(words) and words[0].upper() in CROSS_SHARD_COMMANDS
+
+
+def load_comparison_config(spec):
+    """Use one benchmark client for cross-shard queries on both comparison runners."""
+    config = yaml.safe_load(spec.read_text())
+    client = config.get("clientconfig", {})
+    if isinstance(client, list):
+        client = {key: value for item in client for key, value in item.items()}
+    tool = client.get("tool")
+    if tool == "memtier_benchmark":
+        args = shlex.split(client.get("arguments", ""))
+        parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+        parser.add_argument("--command", action="append", default=[])
+        commands, _ = parser.parse_known_args(args)
+        if any(is_cross_shard(command) for command in commands.command):
+            concurrency = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+            concurrency.add_argument("-c", "--clients")
+            concurrency.add_argument("-t", "--threads")
+            _, remaining = concurrency.parse_known_args(args)
+            config["clientconfig"]["arguments"] = shlex.join(["-c", "1", "-t", "1", *remaining])
+    elif tool in {"tsbs_run_queries_redistimeseries", "redis-benchmark"}:
+        parameters = client["parameters"]
+        values = {key: value for item in parameters for key, value in item.items()}
+        if tool == "redis-benchmark" and is_cross_shard(values.get("command", "")):
+            overrides = {"clients": 1, "threads": 1}
+        elif tool == "tsbs_run_queries_redistimeseries" and re.fullmatch(
+            r"queries_cpu-only_redistimeseries_\d+_(?:cpu-max-all-\d+|double-groupby-(?:all|\d+)|"
+            r"groupby-orderby-limit|high-cpu-(?:all|\d+)|lastpoint|single-groupby-\d+-\d+-\d+)_\d+\.dat",
+            Path(values.get("file", "")).name,
+        ):
+            # TSBS stores the commands in a binary file named for its query generator.
+            overrides = {"workers": 1}
+        else:
+            return config
+        for item in parameters:
+            for key in item.keys() & overrides.keys():
+                item[key] = overrides[key]
+        parameters.extend({key: value} for key, value in overrides.items() if key not in values)
+    return config
 
 
 def throughput(result):
@@ -116,7 +165,7 @@ def run_one(spec, module, directory, datasets, redis_binary, runner, timeout):
     # Bundle labels such as baseline.so/pr.so must not disable those options.
     module_alias = directory / ("redistimeseries" + module.suffix)
     module_alias.symlink_to(module)
-    config = yaml.safe_load(spec.read_text())
+    config = load_comparison_config(spec)
     if spec.name == "scaling-ts_mrange_10K-series-tsbs-devops.yml":
         # Large first replies need more time locally; AWS's older memtier lacks this option.
         config["clientconfig"]["arguments"] += " --connection-stage-timeout 180"
