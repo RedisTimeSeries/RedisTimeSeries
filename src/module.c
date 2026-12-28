@@ -937,7 +937,7 @@ static void handleCompaction(RedisModuleCtx *ctx,
     if (currentTimestampNormalized > rule->startCurrentTimeBucket) {
         Series *destSeries;
         RedisModuleKey *key;
-        const GetSeriesFlags flags = GetSeriesFlags_SilentOperation | GetSeriesFlags_CheckForAcls;
+        const GetSeriesFlags flags = GetSeriesFlags_SilentOperation;
         const GetSeriesResult status = GetSeries(
             ctx, rule->destKey, &key, &destSeries, REDISMODULE_READ | REDISMODULE_WRITE, flags);
         if (status != GetSeriesResult_Success) {
@@ -985,6 +985,29 @@ static void handleCompaction(RedisModuleCtx *ctx,
     }
 }
 
+static bool AuthorizeCompactionWrite(RedisModuleCtx *ctx, Series *series) {
+    if (series->rules == NULL) {
+        return true;
+    }
+    deleteReferenceToDeletedSeries(ctx, series, GetSeriesFlags_SilentOperation);
+
+    User_Ctx_t userCtx = GetUserFromContext(ctx);
+    bool allowed = true;
+    for (const CompactionRule *rule = series->rules; rule != NULL && allowed;
+         rule = rule->nextRule) {
+        allowed = CheckKeyIsAllowedToWrite(userCtx.user, rule->destKey);
+    }
+    FreeUser(&userCtx);
+
+    if (allowed || (RedisModule_GetContextFlags(ctx) & REDISMODULE_CTX_FLAGS_LOADING)) {
+        return true;
+    }
+    RTS_ReplyPermissionError(ctx,
+                             "TSDB: current user doesn't have write permission to one or more "
+                             "compaction destination keys");
+    return false;
+}
+
 static inline bool filter_close_samples(DuplicatePolicy dp_policy,
                                         const Series *series,
                                         api_timestamp_t timestamp,
@@ -1005,6 +1028,10 @@ static int internalAdd(RedisModuleCtx *ctx,
                        double value,
                        DuplicatePolicy dp_override,
                        bool should_reply) {
+    if (!AuthorizeCompactionWrite(ctx, series)) {
+        return REDISMODULE_ERR;
+    }
+
     const timestamp_t lastTS = series->lastTimestamp;
     const uint64_t retention = series->retentionTime;
     // ensure inside retention period.
@@ -1035,12 +1062,6 @@ static int internalAdd(RedisModuleCtx *ctx,
     } else {
         SeriesAddSample(series, timestamp, value);
         // handle compaction rules
-        if (series->rules) {
-            const GetSeriesFlags flags =
-                GetSeriesFlags_SilentOperation | GetSeriesFlags_CheckForAcls;
-            deleteReferenceToDeletedSeries(ctx, series, flags);
-        }
-
         for (CompactionRule *rule = series->rules; rule != NULL; rule = rule->nextRule) {
             handleCompaction(ctx, series, rule, timestamp, value);
         }
@@ -2358,6 +2379,11 @@ int TSDB_delete(RedisModuleCtx *ctx, RedisModuleString **argv, int argc) {
     const GetSeriesResult status = GetSeries(
         ctx, argv[1], &key, &series, REDISMODULE_READ | REDISMODULE_WRITE, GetSeriesFlags_None);
     if (status != GetSeriesResult_Success) {
+        return REDISMODULE_ERR;
+    }
+
+    if (!AuthorizeCompactionWrite(ctx, series)) {
+        RedisModule_CloseKey(key);
         return REDISMODULE_ERR;
     }
 
