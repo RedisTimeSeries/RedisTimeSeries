@@ -68,21 +68,30 @@ def test_acl_compaction_does_not_depend_on_default_user(env):
         'default user has no access to the aggregated series': '~' + SRC,
         'default user is read-only': '%R~*',
     }
+    samples = [(1000, 1), (1200, 2), (2000, 10), (2500, 20), (3000, 7), (10000, 5)]
+    writes = {
+        'TS.DEL of the latest bucket': (samples, ('TS.DEL', SRC, 10000, 10000), [1000, 2000]),
+        'TS.DEL across older buckets': (samples, ('TS.DEL', SRC, 1200, 2500), [1000, 3000]),
+        'out-of-order TS.ADD': ([(10000, 5)], ('TS.ADD', SRC, 1000, 1), [1000]),
+    }
     with env.getConnection() as admin:
         admin.execute_command('ACL', 'SETUSER', 'admin', 'on', '>pw', '~*', '&*', '+@all')
         admin.execute_command('AUTH', 'admin', 'pw')
         pid = admin.info('server')['process_id']
-        for name, keys in default_user_keys.items():
+        for user_case, keys in default_user_keys.items():
             admin.execute_command('ACL', 'SETUSER', 'default', 'resetkeys', keys)
-            _seed(admin, [(10000, 5)])
-            try:
-                with TimeLimit(get_timeout()):
-                    admin.execute_command('TS.ADD', SRC, 1000, 1)
-            except ShardConnectionTimeoutException:
-                os.kill(pid, signal.SIGKILL)
-                env.assertTrue(False, message=f'{name}: the server hung on an out-of-order write')
-                return
-            state = _state(admin)
-            env.assertEqual([sample[0] for sample in state['aggregated']], [1000], message=name)
-            env.assertEqual(len(state['rules']), 1, message=name)
+            for write, (seed, command, aggregated_timestamps) in writes.items():
+                name = f'{user_case}, {write}'
+                _seed(admin, seed)
+                try:
+                    with TimeLimit(get_timeout()):
+                        admin.execute_command(*command)
+                except ShardConnectionTimeoutException:
+                    os.kill(pid, signal.SIGKILL)
+                    env.assertTrue(False, message=f'{name}: the server hung')
+                    return
+                state = _state(admin)
+                env.assertEqual([sample[0] for sample in state['aggregated']],
+                                aggregated_timestamps, message=name)
+                env.assertEqual(len(state['rules']), 1, message=name)
         admin.execute_command('ACL', 'SETUSER', 'default', 'allkeys')
