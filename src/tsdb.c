@@ -603,7 +603,7 @@ static bool RuleSeriesUpsertSample(RedisModuleCtx *ctx,
                   &key,
                   &destSeries,
                   REDISMODULE_READ | REDISMODULE_WRITE,
-                  GetSeriesFlags_CheckForAcls) != GetSeriesResult_Success) {
+                  GetSeriesFlags_None) != GetSeriesResult_Success) {
         RedisModule_Log(
             ctx, REDISMODULE_LOGLEVEL_VERBOSE, "%s", "Failed to retrieve downsample series");
         return false;
@@ -627,12 +627,11 @@ static void upsertCompaction(Series *series, UpsertCtx *uCtx) {
     if (series->rules == NULL) {
         return;
     }
-    const GetSeriesFlags flags = GetSeriesFlags_SilentOperation | GetSeriesFlags_CheckForAcls;
+    const GetSeriesFlags flags = GetSeriesFlags_SilentOperation;
     deleteReferenceToDeletedSeries(rts_staticCtx, series, flags);
-    CompactionRule *rule = series->rules;
     const timestamp_t upsertTimestamp = uCtx->sample.timestamp;
     const timestamp_t seriesLastTimestamp = series->lastTimestamp;
-    while (rule != NULL) {
+    for (CompactionRule *rule = series->rules; rule != NULL; rule = rule->nextRule) {
         const timestamp_t ruleTimebucket = rule->bucketDuration;
         const int64_t curAggWindowStart =
             CalcBucketStart(seriesLastTimestamp, ruleTimebucket, rule->timestampAlignment);
@@ -672,7 +671,6 @@ static void upsertCompaction(Series *series, UpsertCtx *uCtx) {
                 continue;
             }
         }
-        rule = rule->nextRule;
     }
 }
 
@@ -791,7 +789,7 @@ static int ContinuousDeletion(RedisModuleCtx *ctx,
                   &key,
                   &destSeries,
                   REDISMODULE_READ | REDISMODULE_WRITE,
-                  GetSeriesFlags_CheckForAcls) != GetSeriesResult_Success) {
+                  GetSeriesFlags_None) != GetSeriesResult_Success) {
         RedisModule_Log(
             ctx, REDISMODULE_LOGLEVEL_VERBOSE, "%s", "Failed to retrieve downsample series");
         return TSDB_ERROR;
@@ -815,7 +813,7 @@ static bool delete_sample_before(RedisModuleCtx *ctx,
                   &key,
                   &series,
                   REDISMODULE_READ | REDISMODULE_WRITE,
-                  GetSeriesFlags_CheckForAcls) != GetSeriesResult_Success) {
+                  GetSeriesFlags_None) != GetSeriesResult_Success) {
         RedisModule_Log(
             ctx, REDISMODULE_LOGLEVEL_VERBOSE, "%s", "Failed to retrieve downsample series");
         return false;
@@ -848,12 +846,11 @@ static void CompactionDelRange(Series *series,
     if (!series->rules)
         return;
 
-    const GetSeriesFlags flags = GetSeriesFlags_SilentOperation | GetSeriesFlags_CheckForAcls;
+    const GetSeriesFlags flags = GetSeriesFlags_SilentOperation;
     deleteReferenceToDeletedSeries(rts_staticCtx, series, flags);
-    CompactionRule *rule = series->rules;
     bool is_empty;
 
-    while (rule) {
+    for (CompactionRule *rule = series->rules; rule; rule = rule->nextRule) {
         const timestamp_t ruleTimebucket = rule->bucketDuration;
         const int64_t curAggWindowStart =
             CalcBucketStart(last_ts_before_deletion, ruleTimebucket, rule->timestampAlignment);
@@ -1008,8 +1005,6 @@ static void CompactionDelRange(Series *series,
             // to -1
             rule->startCurrentTimeBucket = is_empty ? -1LL : wind_start_normalized;
         }
-
-        rule = rule->nextRule;
     }
 }
 
