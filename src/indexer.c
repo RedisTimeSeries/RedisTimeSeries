@@ -19,7 +19,20 @@
 #include <rmutil/alloc.h>
 
 RedisModuleDict *labelsIndex;  // maps label to it's ts keys.
-RedisModuleDict *tsLabelIndex; // maps ts_key to it's dict in labelsIndex
+RedisModuleDict *tsLabelIndex; // owns one entry per indexed series
+
+// Forward label leaves borrow this entry, so changing the TTL costs one update per series.
+typedef struct
+{
+    RedisModuleDict *labels;
+    union
+    {
+        mstime_t deadline;
+        RedisModuleString *name;
+    };
+} IndexEntry;
+
+static bool trackExpiry;
 extern bool isReshardTrimming, isAsmTrimming, isAsmImporting;
 
 #define KV_PREFIX_LITERAL "__index_"
@@ -27,13 +40,13 @@ extern bool isReshardTrimming, isAsmTrimming, isAsmImporting;
 #define KV_PREFIX KV_PREFIX_LITERAL "%s=%s"
 #define K_PREFIX K_PREFIX_LITERAL "%s"
 
-typedef enum
-{
-    Indexer_Add = 0x1,
-    Indexer_Remove = 0x2,
-} INDEXER_OPERATION_T;
-
 void IndexInit() {
+    // Older cores allow module TTL changes without keyspace notifications.
+    int (*version)(void) = NULL;
+    trackExpiry = RedisModule_GetApi &&
+                  RedisModule_GetApi("RedisModule_GetExpiryNotificationVersion", &version) ==
+                      REDISMODULE_OK &&
+                  version && version() == 1;
     labelsIndex = RedisModule_CreateDict(NULL);
     tsLabelIndex = RedisModule_CreateDict(NULL);
 }
@@ -48,12 +61,26 @@ static int DefragIndexLeaf(RedisModuleDefragCtx *ctx,
     return (seekTo == NULL) ? DefragStatus_Finished : DefragStatus_Paused;
 }
 
+static int DefragIndexEntry(RedisModuleDefragCtx *ctx,
+                            void *data,
+                            unsigned char *key,
+                            size_t keylen,
+                            void **newptr) {
+    IndexEntry *entry = data;
+    void *labels = NULL;
+    int status = DefragIndexLeaf(ctx, entry->labels, key, keylen, &labels);
+    entry->labels = labels;
+    *newptr = entry;
+    return status;
+}
+
 int DefragIndex(RedisModuleDefragCtx *ctx) {
     static RedisModuleString *seekTo = NULL;
     static RedisModuleDict **index = &labelsIndex;
 
     // can only defrag one index at a time
-    *index = defragDict(ctx, *index, DefragIndexLeaf, &seekTo);
+    *index = defragDict(
+        ctx, *index, index == &labelsIndex ? DefragIndexLeaf : DefragIndexEntry, &seekTo);
     if (seekTo != NULL) { // defrag paused
         return DefragStatus_Paused;
     }
@@ -190,33 +217,53 @@ static inline void labelsIndexRemoveTsKey(RedisModuleDict *leaf,
     }
 }
 
-void labelIndexUnderKey(INDEXER_OPERATION_T op,
-                        RedisModuleString *key,
-                        RedisModuleString *ts_key,
-                        RedisModuleDict *_labelsIndex,
-                        RedisModuleDict *_tsLabelIndex) {
-    int nokey = 0;
-    RedisModuleDict *leaf = RedisModule_DictGet(_labelsIndex, key, &nokey);
-    if (nokey) {
-        leaf = RedisModule_CreateDict(NULL);
-        RedisModule_DictSet(_labelsIndex, key, leaf);
+void RefreshIndexExpiry(RedisModuleCtx *ctx, RedisModuleString *key, bool persistent) {
+    if (!trackExpiry)
+        return;
+    IndexEntry *entry = RedisModule_DictGet(tsLabelIndex, key, NULL);
+    if (!entry)
+        return;
+    if (persistent) {
+        entry->deadline = REDISMODULE_NO_EXPIRE;
+        return;
     }
-
-    RedisModuleDict *ts_leaf = RedisModule_DictGet(_tsLabelIndex, ts_key, &nokey);
-    if (nokey) {
-        ts_leaf = RedisModule_CreateDict(NULL);
-        RedisModule_DictSet(_tsLabelIndex, ts_key, ts_leaf);
-    }
-
-    if (op & Indexer_Add) {
-        RedisModule_DictSet(leaf, ts_key, NULL);
-        RedisModule_DictSet(ts_leaf, key, NULL);
-    } else if (op & Indexer_Remove) {
-        labelsIndexRemoveTsKey(leaf, key, ts_key, _labelsIndex);
-    }
+    RedisModuleKey *handle =
+        RedisModule_OpenKey(ctx, key, REDISMODULE_READ | REDISMODULE_OPEN_KEY_NOEFFECTS);
+    entry->deadline = handle ? RedisModule_GetAbsExpire(handle) : 0;
+    if (handle)
+        RedisModule_CloseKey(handle);
 }
 
-void IndexMetric(RedisModuleString *ts_key, Label *labels, size_t labels_count) {
+static void labelIndexUnderKey(RedisModuleString *key,
+                               RedisModuleString *ts_key,
+                               IndexEntry *entry) {
+    RedisModuleDict *leaf = RedisModule_DictGet(labelsIndex, key, NULL);
+    if (!leaf) {
+        leaf = RedisModule_CreateDict(NULL);
+        RedisModule_DictSet(labelsIndex, key, leaf);
+    }
+    RedisModule_DictSet(leaf, ts_key, entry);
+    RedisModule_DictSet(entry->labels, key, NULL);
+}
+
+void IndexMetric(RedisModuleString *ts_key,
+                 Label *labels,
+                 size_t labels_count,
+                 RedisModuleKey *handle) {
+    if (!labels_count)
+        return;
+    IndexEntry *entry = RedisModule_DictGet(tsLabelIndex, ts_key, NULL);
+    if (!entry) {
+        entry = malloc(sizeof(*entry));
+        entry->labels = RedisModule_CreateDict(NULL);
+        // Old cores must check every match. Reuse the name instead of copying it on each read.
+        if (!trackExpiry)
+            entry->name = RedisModule_HoldString(NULL, ts_key);
+        RedisModule_DictSet(tsLabelIndex, ts_key, entry);
+    }
+    // COPY installs its destination after the module copy callback.
+    if (trackExpiry)
+        entry->deadline = handle ? RedisModule_GetAbsExpire(handle) : 0;
     const char *key_string, *value_string;
     for (int i = 0; i < labels_count; i++) {
         size_t _s;
@@ -226,8 +273,8 @@ void IndexMetric(RedisModuleString *ts_key, Label *labels, size_t labels_count) 
             RedisModule_CreateStringPrintf(NULL, KV_PREFIX, key_string, value_string);
         RedisModuleString *indexed_key = RedisModule_CreateStringPrintf(NULL, K_PREFIX, key_string);
 
-        labelIndexUnderKey(Indexer_Add, indexed_key_value, ts_key, labelsIndex, tsLabelIndex);
-        labelIndexUnderKey(Indexer_Add, indexed_key, ts_key, labelsIndex, tsLabelIndex);
+        labelIndexUnderKey(indexed_key_value, ts_key, entry);
+        labelIndexUnderKey(indexed_key, ts_key, entry);
 
         RedisModule_FreeString(NULL, indexed_key_value);
         RedisModule_FreeString(NULL, indexed_key);
@@ -241,19 +288,25 @@ void RemoveIndexedMetric_generic(RedisModuleString *ts_key,
                                  RedisModuleDict *_tsLabelIndex,
                                  bool del_key) {
     int nokey = 0;
-    RedisModuleDict *ts_leaf = RedisModule_DictGet(_tsLabelIndex, ts_key, &nokey);
+    IndexEntry *entry = RedisModule_DictGet(_tsLabelIndex, ts_key, &nokey);
     if (nokey) { // series has no labels or already been removed from index
         return;
     }
 
+    RedisModuleDict *ts_leaf = entry->labels;
     RedisModuleDictIter *iter = RedisModule_DictIteratorStartC(ts_leaf, "^", NULL, 0);
     RedisModuleString *currentLabelKey;
     while ((currentLabelKey = RedisModule_DictNext(NULL, iter, NULL)) != NULL) {
-        labelIndexUnderKey(Indexer_Remove, currentLabelKey, ts_key, _labelsIndex, _tsLabelIndex);
+        RedisModuleDict *leaf = RedisModule_DictGet(_labelsIndex, currentLabelKey, NULL);
+        if (leaf)
+            labelsIndexRemoveTsKey(leaf, currentLabelKey, ts_key, _labelsIndex);
         RedisModule_FreeString(NULL, currentLabelKey);
     }
     RedisModule_DictIteratorStop(iter);
     RedisModule_FreeDict(NULL, ts_leaf);
+    if (!trackExpiry)
+        RedisModule_FreeString(NULL, entry->name);
+    free(entry);
     if (del_key) {
         RedisModule_DictDel(_tsLabelIndex, ts_key, NULL);
     }
@@ -315,12 +368,13 @@ size_t IndexMemUsage(RedisModuleString *ts_key) {
         return 0;
     }
     int nokey = 0;
-    RedisModuleDict *ts_leaf = RedisModule_DictGet(tsLabelIndex, ts_key, &nokey);
+    IndexEntry *entry = RedisModule_DictGet(tsLabelIndex, ts_key, &nokey);
     if (nokey) { // series has no labels or is not indexed
         return 0;
     }
 
-    size_t total = RedisModule_MallocSizeDict(ts_leaf);
+    RedisModuleDict *ts_leaf = entry->labels;
+    size_t total = RedisModule_MallocSize(entry) + RedisModule_MallocSizeDict(ts_leaf);
 
     RedisModuleDictIter *iter = RedisModule_DictIteratorStartC(ts_leaf, "^", NULL, 0);
     RedisModuleString *labelKey;
@@ -504,10 +558,32 @@ static void TrimUnownedKeysDuringReshard(RedisModuleDict *res) {
     RedisModule_DictIteratorStop(iter);
 }
 
-RedisModuleDict *QueryIndex(RedisModuleCtx *ctx,
-                            QueryPredicate *index_predicate,
-                            size_t predicate_count,
-                            bool *hasPermissionError) {
+// Redis decides visibility for due or unknown deadlines, including frozen script time.
+// NOEFFECTS prevents lazy expiration from modifying the index while it is being scanned.
+static inline bool visible(RedisModuleCtx *ctx,
+                           IndexEntry *entry,
+                           mstime_t now,
+                           char *key,
+                           size_t len) {
+    if (trackExpiry && (entry->deadline == REDISMODULE_NO_EXPIRE || entry->deadline > now))
+        return true;
+    RedisModuleString *name = trackExpiry ? RedisModule_CreateString(NULL, key, len) : entry->name;
+    RedisModuleKey *handle =
+        RedisModule_OpenKey(ctx, name, REDISMODULE_READ | REDISMODULE_OPEN_KEY_NOEFFECTS);
+    bool exists = handle != NULL;
+    if (handle)
+        RedisModule_CloseKey(handle);
+    if (trackExpiry)
+        RedisModule_FreeString(NULL, name);
+    return exists;
+}
+
+static RedisModuleDict *queryIndex(RedisModuleCtx *ctx,
+                                   QueryPredicate *index_predicate,
+                                   size_t predicate_count,
+                                   bool *hasPermissionError,
+                                   bool checkExpiry) {
+    mstime_t now = checkExpiry && trackExpiry ? RedisModule_Milliseconds() : 0;
     RedisModuleDict *res = RedisModule_CreateDict(ctx);
     if (predicate_count == 0) {
         return res;
@@ -541,7 +617,8 @@ RedisModuleDict *QueryIndex(RedisModuleCtx *ctx,
         RedisModuleDictIter *iter = RedisModule_DictIteratorStartC(dict, "^", NULL, 0);
         char *currentKey = NULL;
         size_t currentKeyLen = 0;
-        while ((currentKey = RedisModule_DictNextC(iter, &currentKeyLen, NULL)) != NULL) {
+        void *data;
+        while ((currentKey = RedisModule_DictNextC(iter, &currentKeyLen, &data)) != NULL) {
             if (hasPermissionError) {
                 if (!CheckKeyIsAllowedToReadC(ctx, userCtx.user, currentKey, currentKeyLen)) {
                     *hasPermissionError = true;
@@ -549,7 +626,8 @@ RedisModuleDict *QueryIndex(RedisModuleCtx *ctx,
                 }
             }
             if (_isKeySatisfyAllPredicates(
-                    ctx, currentKey, currentKeyLen, index_predicate, predicate_count)) {
+                    ctx, currentKey, currentKeyLen, index_predicate, predicate_count) &&
+                (!checkExpiry || visible(ctx, data, now, currentKey, currentKeyLen))) {
                 RedisModule_DictSetC(res, currentKey, currentKeyLen, (void *)1);
             }
         }
@@ -564,13 +642,28 @@ RedisModuleDict *QueryIndex(RedisModuleCtx *ctx,
     return res;
 }
 
+// Multi-read commands already open each matching key.
+RedisModuleDict *QueryIndex(RedisModuleCtx *ctx,
+                            QueryPredicate *predicates,
+                            size_t count,
+                            bool *permissionError) {
+    return queryIndex(ctx, predicates, count, permissionError, false);
+}
+
+RedisModuleDict *QueryVisibleIndex(RedisModuleCtx *ctx, QueryPredicate *predicates, size_t count) {
+    return queryIndex(ctx, predicates, count, NULL, true);
+}
+
 RedisModuleDict *GetAllIndexedSeriesKeys(RedisModuleCtx *ctx) {
+    mstime_t now = trackExpiry ? RedisModule_Milliseconds() : 0;
     RedisModuleDict *res = RedisModule_CreateDict(ctx);
     RedisModuleDictIter *iter = RedisModule_DictIteratorStartC(tsLabelIndex, "^", NULL, 0);
     char *currentKey;
     size_t currentKeyLen;
-    while ((currentKey = RedisModule_DictNextC(iter, &currentKeyLen, NULL)) != NULL) {
-        RedisModule_DictSetC(res, currentKey, currentKeyLen, (void *)1);
+    void *data;
+    while ((currentKey = RedisModule_DictNextC(iter, &currentKeyLen, &data)) != NULL) {
+        if (visible(ctx, data, now, currentKey, currentKeyLen))
+            RedisModule_DictSetC(res, currentKey, currentKeyLen, (void *)1);
     }
     RedisModule_DictIteratorStop(iter);
 
@@ -626,11 +719,12 @@ void QueryLabelsFromIndex(const char *tsKey,
                           void (*emit)(void *userData, const char *buf, size_t len),
                           void *userData) {
     int nokey = 0;
-    RedisModuleDict *leaf = RedisModule_DictGetC(tsLabelIndex, (void *)tsKey, tsKeyLen, &nokey);
+    IndexEntry *entry = RedisModule_DictGetC(tsLabelIndex, (void *)tsKey, tsKeyLen, &nokey);
     if (nokey) {
         return;
     }
 
+    RedisModuleDict *leaf = entry->labels;
     size_t kvLitLen = strlen(KV_PREFIX_LITERAL);
     size_t candidateLabelLen = subtype == QueryLabelsSubtype_Values ? prefixLen - kvLitLen - 1 : 0;
 

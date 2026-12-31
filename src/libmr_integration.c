@@ -1002,8 +1002,8 @@ Record *ShardQueryindexMapper(ExecutionCtx *rctx, void *arg) {
     RedisModule_ThreadSafeContextLock(rts_staticCtx);
 
     // The permission error is ignored.
-    RedisModuleDict *result = QueryIndex(
-        rts_staticCtx, predicates->predicates->list, predicates->predicates->count, NULL);
+    RedisModuleDict *result = QueryVisibleIndex(
+        rts_staticCtx, predicates->predicates->list, predicates->predicates->count);
 
     RedisModuleDictIter *iter = RedisModule_DictIteratorStartC(result, "^", NULL, 0);
     char *currentKey;
@@ -1033,11 +1033,11 @@ Record *ShardQuerylabelsMapper(ExecutionCtx *rctx, void *arg) {
     RedisModule_ThreadSafeContextLock(rts_staticCtx);
     ApplyCtxUser(rts_staticCtx, queryArg->userName);
 
-    RedisModuleDict *candidates =
-        queryArg->hasFilter
-            ? QueryIndex(
-                  rts_staticCtx, queryArg->predicates->list, queryArg->predicates->count, NULL)
-            : GetAllIndexedSeriesKeys(rts_staticCtx);
+    RedisModuleDict *candidates = queryArg->hasFilter
+                                      ? QueryVisibleIndex(rts_staticCtx,
+                                                          queryArg->predicates->list,
+                                                          queryArg->predicates->count)
+                                      : GetAllIndexedSeriesKeys(rts_staticCtx);
 
     RedisModuleDict *agg = RedisModule_CreateDict(NULL);
     QueryLabelsAggregateFromCandidates(
@@ -1435,7 +1435,7 @@ static void TS_INTERNAL_QUERYINDEX(RedisModuleCtx *ctx, void *args) {
     QueryPredicates_Arg *queryArg = args;
     ApplyCtxUser(ctx, queryArg->userName);
     RedisModuleDict *qi =
-        QueryIndex(ctx, queryArg->predicates->list, queryArg->predicates->count, NULL);
+        QueryVisibleIndex(ctx, queryArg->predicates->list, queryArg->predicates->count);
     RedisModuleDictIter *iter = RedisModule_DictIteratorStartC(qi, "^", NULL, 0);
 
     const char *keyName;
@@ -1475,7 +1475,7 @@ static void TS_INTERNAL_QUERYLABELS(RedisModuleCtx *ctx, void *args) {
 
     RedisModuleDict *candidates =
         queryArg->hasFilter
-            ? QueryIndex(ctx, queryArg->predicates->list, queryArg->predicates->count, NULL)
+            ? QueryVisibleIndex(ctx, queryArg->predicates->list, queryArg->predicates->count)
             : GetAllIndexedSeriesKeys(ctx);
 
     // Aggregate into a dict (shared with the non-cluster path) so per-shard duplicates

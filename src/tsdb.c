@@ -265,7 +265,7 @@ void RestoreKey(RedisModuleCtx *ctx, RedisModuleString *keyname) {
         // Key is still in the index cause only free series being called, remove it for safety
         RemoveIndexedMetric(keyname);
     }
-    IndexMetric(keyname, series->labels, series->labelsCount);
+    IndexMetric(keyname, series->labels, series->labelsCount, key);
 
     if (last_rdb_load_version < TS_REPLICAOF_SUPPORT_VER) {
         // In versions greater than TS_REPLICAOF_SUPPORT_VER we delete the reference on the dump
@@ -309,7 +309,7 @@ void IndexMetricFromName(RedisModuleCtx *ctx, RedisModuleString *keyname) {
         RemoveIndexedMetric(_keyname); // for safety
     }
 
-    IndexMetric(_keyname, series->labels, series->labelsCount);
+    IndexMetric(_keyname, series->labels, series->labelsCount, key);
 
 cleanup:
     if (key) {
@@ -385,7 +385,7 @@ void RenameSeriesTo(RedisModuleCtx *ctx, RedisModuleString *keyTo) {
 
     // Reindex key by the new name
     RemoveIndexedMetric(renameFromKey);
-    IndexMetric(keyTo, series->labels, series->labelsCount);
+    IndexMetric(keyTo, series->labels, series->labelsCount, key);
 
     UpdateReferencesToRenamedSeries(ctx, series, keyTo);
 
@@ -439,7 +439,7 @@ void *CopySeries(RedisModuleString *fromkey, RedisModuleString *tokey, const voi
 
     RemoveIndexedMetric(tokey); // in case of replace
     if (dst->labelsCount > 0) {
-        IndexMetric(tokey, dst->labels, dst->labelsCount);
+        IndexMetric(tokey, dst->labels, dst->labelsCount, NULL);
     }
 
     dst->in_ram = src->in_ram;
