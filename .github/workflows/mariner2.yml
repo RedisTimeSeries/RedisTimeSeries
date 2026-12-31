@@ -27,7 +27,7 @@ jobs:
       TAG_OR_BRANCH: ${{ steps.set-env.outputs.TAG }}${{ steps.set-env.outputs.BRANCH }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: Configure Tracebit canary credentials
         if: github.repository == 'RedisTimeSeries/RedisTimeSeries'
         uses: tracebit-com/tracebit-community-action@b149c6c24dbd25df59fe3c81419a96757a06a2e8 # v1.4.0
@@ -70,14 +70,14 @@ jobs:
       - name: Install pre-checkout dependencies
         run: tdnf install --noplugins --skipsignature -y ca-certificates git
       - name: checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           submodules: 'recursive'
       - name: Install dependencies
         run: |
           bash .install/mariner2.sh
       - name: Get Redis
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           repository: redis/redis
           ref: ${{inputs.redis-ref}}

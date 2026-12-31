@@ -73,3 +73,4 @@ MERCHANTABILITY
 sublicense
 licensable
 repo
+OSS
