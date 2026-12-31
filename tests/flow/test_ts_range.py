@@ -2530,6 +2530,26 @@ def test_mrange_mrevrange_symmetry():
                 f'rev={_format_redis_cli(r_samples)}')
 
 
+def test_mrange_decimal_filter_by_value_on_cluster():
+    """FILTER_BY_VALUE must preserve decimal bounds between cluster shards."""
+    env = Env(decodeResponses=True)
+    key = 'ts_m_decimal_filter{a}'
+    with env.getClusterConnectionIfNeeded() as r, env.getConnection(1) as shard_conn:
+        r.execute_command('DEL', key)
+        r.execute_command('TS.CREATE', key, 'LABELS', 'a', 'b')
+        for timestamp, value in [(1000, 4), (2000, 4.5), (3000, 4.9), (4000, 5)]:
+            r.execute_command('TS.ADD', key, timestamp, value)
+
+        expected = [(2000, 4.5), (3000, 4.9)]
+        forward = _decode_mrange_entry(shard_conn.execute_command(
+            'TS.MRANGE', '-', '+', 'FILTER_BY_VALUE', '4.2', '4.95', 'FILTER', 'a=b')[0])
+        reverse = _decode_mrange_entry(shard_conn.execute_command(
+            'TS.MREVRANGE', '-', '+', 'FILTER_BY_VALUE', '4.2', '4.95', 'FILTER', 'a=b')[0])
+
+        assert forward == (key, expected)
+        assert reverse == (key, list(reversed(expected)))
+
+
 # ---------------------------------------------------------------------------
 # TS.RANGE AGGREGATION coverage — keep aligned with the public docs at:
 #   https://redis.io/docs/latest/commands/ts.range/
