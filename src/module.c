@@ -281,7 +281,7 @@ int TSDB_info(RedisModuleCtx *ctx, RedisModuleString **argv, int argc) {
 }
 
 void _TSDB_queryindex_impl(RedisModuleCtx *ctx, QueryPredicateList *queries) {
-    RedisModuleDict *result = QueryIndex(ctx, queries->list, queries->count, NULL);
+    RedisModuleDict *result = QueryVisibleIndex(ctx, queries->list, queries->count);
 
     ReplyWithSetOrArray(ctx, REDISMODULE_POSTPONED_ARRAY_LEN);
 
@@ -395,7 +395,7 @@ static void _TSDB_querylabels_impl(RedisModuleCtx *ctx,
                                    RedisModuleString *label,
                                    QueryPredicateList *queries) {
     RedisModuleDict *candidates = queries != NULL
-                                      ? QueryIndex(ctx, queries->list, queries->count, NULL)
+                                      ? QueryVisibleIndex(ctx, queries->list, queries->count)
                                       : GetAllIndexedSeriesKeys(ctx);
 
     RedisModuleDict *agg = RedisModule_CreateDict(NULL);
@@ -1210,7 +1210,7 @@ int CreateTsKey(RedisModuleCtx *ctx,
         return TSDB_ERROR;
     }
 
-    IndexMetric(keyName, (*series)->labels, (*series)->labelsCount);
+    IndexMetric(keyName, (*series)->labels, (*series)->labelsCount, *key);
 
     return TSDB_OK;
 }
@@ -1291,7 +1291,7 @@ int TSDB_alter(RedisModuleCtx *ctx, RedisModuleString **argv, int argc) {
         // set new newLabels
         series->labels = cCtx.labels;
         series->labelsCount = cCtx.labelsCount;
-        IndexMetric(keyName, series->labels, series->labelsCount);
+        IndexMetric(keyName, series->labels, series->labelsCount, key);
     }
 
     if (RMUtil_ArgIndex("IGNORE", argv, argc) > 0) {

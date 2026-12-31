@@ -14,6 +14,12 @@ int NotifyCallback(RedisModuleCtx *ctx, int type, const char *event, RedisModule
         return REDISMODULE_OK;
     }
 
+    if (strcasecmp(event, "expire") == 0 || strcasecmp(event, "persist") == 0 ||
+        strcasecmp(event, "copy_to") == 0) {
+        InvalidateIndexExpiry(key, strcasecmp(event, "persist") == 0);
+        return REDISMODULE_OK;
+    }
+
     if (strcasecmp(event, "restore") == 0) {
         RestoreKey(ctx, key);
         return REDISMODULE_OK;

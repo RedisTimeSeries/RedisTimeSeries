@@ -103,6 +103,27 @@ def test_expire():
         env.assertEqual(sorted(res), sorted([[b't{2}', [], []], [b't{1}_agg', [], []]]))
 
 
+def test_index_before_active_expiry(env):
+    env.skipOnCluster()
+    r = env.getConnection()
+    r.execute_command('DEBUG', 'SET-ACTIVE-EXPIRE', 0)
+    try:
+        for key in ('keep', 'drop'):
+            r.execute_command('TS.ADD', key, 1, 1, 'LABELS', 'group', 'x', 'name', key)
+            r.execute_command('PEXPIRE', key, 60000)
+        # Warm the deadline cache before both changing and removing a TTL.
+        env.assertEqual(sorted(r.execute_command('TS.QUERYINDEX', 'group=x')), [b'drop', b'keep'])
+        r.execute_command('PERSIST', 'keep')
+        r.execute_command('PEXPIRE', 'drop', 50)
+        time.sleep(0.1)
+        # Do not touch either key before querying. Lazy expiry would hide the regression.
+        env.assertEqual(r.execute_command('TS.QUERYINDEX', 'name=(keep,drop)'), [b'keep'])
+        for args in ([], ['FILTER', 'group=x']):
+            env.assertEqual(r.execute_command('TS.QUERYLABELS', 'VALUES', 'name', *args), [b'keep'])
+    finally:
+        r.execute_command('DEBUG', 'SET-ACTIVE-EXPIRE', 1)
+
+
 def test_unlink():
     env = Env()
     with env.getClusterConnectionIfNeeded() as r:

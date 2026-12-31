@@ -68,13 +68,18 @@ void QueryPredicateList_Free(QueryPredicateList *list);
 void IndexInit();
 int DefragIndex(RedisModuleDefragCtx *ctx);
 void FreeLabels(void *value, size_t labelsCount);
-void IndexMetric(RedisModuleString *ts_key, Label *labels, size_t labels_count);
+void InvalidateIndexExpiry(RedisModuleString *key, bool persistent);
+void IndexMetric(RedisModuleString *ts_key,
+                 Label *labels,
+                 size_t labels_count,
+                 RedisModuleKey *handle);
 void RemoveIndexedMetric(RedisModuleString *ts_key);
 void RemoveAllIndexedMetrics();
 void RemoveAllIndexedMetrics_generic(RedisModuleDict *_labelsIndex,
                                      RedisModuleDict **_tsLabelIndex);
 int IsKeyIndexed(RedisModuleString *ts_key);
 size_t IndexMemUsage(RedisModuleString *ts_key);
+RedisModuleDict *QueryVisibleIndex(RedisModuleCtx *ctx, QueryPredicate *predicates, size_t count);
 RedisModuleDict *QueryIndex(RedisModuleCtx *ctx,
                             QueryPredicate *index_predicate,
                             size_t predicate_count,
