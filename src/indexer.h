@@ -68,7 +68,7 @@ void QueryPredicateList_Free(QueryPredicateList *list);
 void IndexInit();
 int DefragIndex(RedisModuleDefragCtx *ctx);
 void FreeLabels(void *value, size_t labelsCount);
-void RefreshIndexExpiry(RedisModuleCtx *ctx, RedisModuleString *key, bool persistent);
+void InvalidateIndexExpiry(RedisModuleString *key, bool persistent);
 void IndexMetric(RedisModuleString *ts_key,
                  Label *labels,
                  size_t labels_count,

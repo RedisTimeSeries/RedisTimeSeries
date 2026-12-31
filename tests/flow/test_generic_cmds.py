@@ -111,6 +111,8 @@ def test_index_before_active_expiry(env):
         for key in ('keep', 'drop'):
             r.execute_command('TS.ADD', key, 1, 1, 'LABELS', 'group', 'x', 'name', key)
             r.execute_command('PEXPIRE', key, 60000)
+        # Warm the deadline cache before both changing and removing a TTL.
+        env.assertEqual(sorted(r.execute_command('TS.QUERYINDEX', 'group=x')), [b'drop', b'keep'])
         r.execute_command('PERSIST', 'keep')
         r.execute_command('PEXPIRE', 'drop', 50)
         time.sleep(0.1)

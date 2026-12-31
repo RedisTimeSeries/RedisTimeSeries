@@ -217,21 +217,13 @@ static inline void labelsIndexRemoveTsKey(RedisModuleDict *leaf,
     }
 }
 
-void RefreshIndexExpiry(RedisModuleCtx *ctx, RedisModuleString *key, bool persistent) {
+void InvalidateIndexExpiry(RedisModuleString *key, bool persistent) {
     if (!trackExpiry)
         return;
     IndexEntry *entry = RedisModule_DictGet(tsLabelIndex, key, NULL);
-    if (!entry)
-        return;
-    if (persistent) {
-        entry->deadline = REDISMODULE_NO_EXPIRE;
-        return;
-    }
-    RedisModuleKey *handle =
-        RedisModule_OpenKey(ctx, key, REDISMODULE_READ | REDISMODULE_OPEN_KEY_NOEFFECTS);
-    entry->deadline = handle ? RedisModule_GetAbsExpire(handle) : 0;
-    if (handle)
-        RedisModule_CloseKey(handle);
+    // A zero deadline forces a lookup on the next matching index-only read.
+    if (entry)
+        entry->deadline = persistent ? REDISMODULE_NO_EXPIRE : 0;
 }
 
 static void labelIndexUnderKey(RedisModuleString *key,
@@ -571,8 +563,11 @@ static inline bool visible(RedisModuleCtx *ctx,
     RedisModuleKey *handle =
         RedisModule_OpenKey(ctx, name, REDISMODULE_READ | REDISMODULE_OPEN_KEY_NOEFFECTS);
     bool exists = handle != NULL;
-    if (handle)
+    if (handle) {
+        if (trackExpiry && entry->deadline == 0)
+            entry->deadline = RedisModule_GetAbsExpire(handle);
         RedisModule_CloseKey(handle);
+    }
     if (trackExpiry)
         RedisModule_FreeString(NULL, name);
     return exists;

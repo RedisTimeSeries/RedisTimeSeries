@@ -16,7 +16,7 @@ int NotifyCallback(RedisModuleCtx *ctx, int type, const char *event, RedisModule
 
     if (strcasecmp(event, "expire") == 0 || strcasecmp(event, "persist") == 0 ||
         strcasecmp(event, "copy_to") == 0) {
-        RefreshIndexExpiry(ctx, key, strcasecmp(event, "persist") == 0);
+        InvalidateIndexExpiry(key, strcasecmp(event, "persist") == 0);
         return REDISMODULE_OK;
     }
 
